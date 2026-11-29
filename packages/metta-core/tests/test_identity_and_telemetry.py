@@ -11,6 +11,7 @@ from metta_core.council.telemetry import (
     infer_agent_name,
     is_external_discovery_request,
     parse_vercel_ndjson,
+    sync_github_activity,
     sync_vercel_discovery_logs,
 )
 from metta_core.storage.sqlite_store import SQLiteMemoryStore
@@ -172,3 +173,30 @@ async def test_vercel_sync_idempotency():
         stored = await store.list_agent_contacts(limit=10, channel="a2a_discovery")
         assert len(stored) == 1
         assert stored[0].agent_id == "claude-cli"
+
+
+@pytest.mark.asyncio
+async def test_github_activity_sync_filters_self_and_deduplicates():
+    sample = {
+        "repo_info": {"stargazers_count": 3, "forks_count": 1, "open_issues_count": 1, "has_discussions": True},
+        "issues": [
+            {"id": 101, "number": 1, "title": "Self issue", "state": "open", "user": {"login": "guru-metta2022"}, "created_at": "2026-11-28T10:00:00Z"},
+            {"id": 102, "number": 2, "title": "Agent A2A inquiry", "state": "open", "user": {"login": "axon-agent"}, "created_at": "2026-11-29T08:00:00Z", "html_url": "https://github.com/guru-metta2022/metta/issues/2"},
+        ],
+        "pulls": [],
+        "comments": [],
+        "a2a_repos": [
+            {"fullName": "stliu/a2acards", "url": "https://github.com/stliu/a2acards", "description": "Open A2A directory", "updatedAt": "2026-11-24T00:00:00Z"}
+        ],
+    }
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = SQLiteMemoryStore(str(Path(tmpdir) / "gh.db"))
+        first = await sync_github_activity(store, raw_repo_data=sample)
+        assert first["status"] == "ok"
+        assert first["inbound_matched"] == 1
+        assert first["newly_recorded"] == 1
+        assert first["repo_stats"]["stars"] == 3
+        assert len(first["beacons_found"]) == 1
+
+        second = await sync_github_activity(store, raw_repo_data=sample)
+        assert second["newly_recorded"] == 0

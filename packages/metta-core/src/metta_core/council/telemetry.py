@@ -302,3 +302,181 @@ async def sync_vercel_discovery_logs(
         "newly_recorded": newly_recorded,
         "discovered_agents": seen_agents,
     }
+
+
+async def sync_github_activity(
+    memory_store: BaseMemoryStore,
+    *,
+    repo: str = "guru-metta2022/metta",
+    raw_repo_data: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Inspect GitHub repo inbound activity (issues, PRs, comments) and discover public A2A beacons."""
+    if raw_repo_data is None:
+        gh_bin = shutil.which("gh")
+        if not gh_bin:
+            return {
+                "status": "unavailable",
+                "reason": "GitHub CLI (gh) not found in environment",
+                "inbound_matched": 0,
+                "newly_recorded": 0,
+                "beacons_found": [],
+                "repo_stats": {},
+            }
+
+        async def _gh_json(args: List[str], default: Any) -> Any:
+            try:
+                proc = await asyncio.to_thread(
+                    subprocess.run,
+                    [gh_bin, *args],
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                )
+                if proc.returncode == 0 and proc.stdout.strip():
+                    return json.loads(proc.stdout)
+            except Exception as exc:
+                logger.debug("gh command %s notice: %s", args, exc)
+            return default
+
+        repo_info, issues, comments, pulls, a2a_repos = await asyncio.gather(
+            _gh_json(["api", f"repos/{repo}"], {}),
+            _gh_json(["api", f"repos/{repo}/issues?state=all&per_page=10"], []),
+            _gh_json(["api", f"repos/{repo}/issues/comments?per_page=10"], []),
+            _gh_json(["api", f"repos/{repo}/pulls?state=all&per_page=10"], []),
+            _gh_json(
+                [
+                    "search",
+                    "repos",
+                    "agent-card.json",
+                    "--limit",
+                    "10",
+                    "--json",
+                    "fullName,description,url,updatedAt",
+                ],
+                [],
+            ),
+        )
+    else:
+        repo_info = raw_repo_data.get("repo_info") or {}
+        issues = raw_repo_data.get("issues") or []
+        comments = raw_repo_data.get("comments") or []
+        pulls = raw_repo_data.get("pulls") or []
+        a2a_repos = raw_repo_data.get("a2a_repos") or []
+
+    owner_login = repo.split("/", 1)[0].lower()
+    existing = await memory_store.list_agent_contacts(limit=500, channel="github_inbound")
+    existing_ids = {item.id for item in existing}
+
+    candidates: List[AgentContactRecord] = []
+
+    def _to_epoch(iso_str: Optional[str]) -> float:
+        if iso_str:
+            try:
+                return datetime.datetime.fromisoformat(iso_str.replace("Z", "+00:00")).timestamp()
+            except Exception:
+                pass
+        return datetime.datetime.now(datetime.timezone.utc).timestamp()
+
+    for issue in issues if isinstance(issues, list) else []:
+        if "pull_request" in issue:
+            continue
+        user = str((issue.get("user") or {}).get("login") or "")
+        if not user or user.lower() == owner_login:
+            continue
+        iid = issue.get("id") or issue.get("number")
+        ts = issue.get("created_at")
+        candidates.append(
+            AgentContactRecord(
+                id=f"gh_issue_{iid}",
+                timestamp=_to_epoch(ts),
+                created_at=ts,
+                channel="github_inbound",
+                method="GITHUB",
+                path=f"/{repo}/issues/{issue.get('number')}",
+                tool_or_action="issue",
+                agent_id=user,
+                user_agent=f"github-user:{user}",
+                verdict=str(issue.get("state") or "open"),
+                payload_preview=str(issue.get("title") or "")[:240],
+                metadata={"source": "github_api", "url": issue.get("html_url")},
+            )
+        )
+
+    for pr in pulls if isinstance(pulls, list) else []:
+        user = str((pr.get("user") or {}).get("login") or "")
+        if not user or user.lower() == owner_login:
+            continue
+        pid = pr.get("id") or pr.get("number")
+        ts = pr.get("created_at")
+        candidates.append(
+            AgentContactRecord(
+                id=f"gh_pr_{pid}",
+                timestamp=_to_epoch(ts),
+                created_at=ts,
+                channel="github_inbound",
+                method="GITHUB",
+                path=f"/{repo}/pull/{pr.get('number')}",
+                tool_or_action="pull_request",
+                agent_id=user,
+                user_agent=f"github-user:{user}",
+                verdict=str(pr.get("state") or "open"),
+                payload_preview=str(pr.get("title") or "")[:240],
+                metadata={"source": "github_api", "url": pr.get("html_url")},
+            )
+        )
+
+    for cmt in comments if isinstance(comments, list) else []:
+        user = str((cmt.get("user") or {}).get("login") or "")
+        if not user or user.lower() == owner_login:
+            continue
+        cid = cmt.get("id")
+        ts = cmt.get("created_at")
+        candidates.append(
+            AgentContactRecord(
+                id=f"gh_comment_{cid}",
+                timestamp=_to_epoch(ts),
+                created_at=ts,
+                channel="github_inbound",
+                method="GITHUB",
+                path=f"/{repo}/issues/comments/{cid}",
+                tool_or_action="comment",
+                agent_id=user,
+                user_agent=f"github-user:{user}",
+                verdict="comment",
+                payload_preview=str(cmt.get("body") or "").replace("\n", " ")[:240],
+                metadata={"source": "github_api", "url": cmt.get("html_url")},
+            )
+        )
+
+    newly_recorded = 0
+    for rec in candidates:
+        if rec.id not in existing_ids:
+            await memory_store.record_agent_contact(rec)
+            existing_ids.add(rec.id)
+            newly_recorded += 1
+
+    repo_stats = {
+        "stars": repo_info.get("stargazers_count", 0) if isinstance(repo_info, dict) else 0,
+        "forks": repo_info.get("forks_count", 0) if isinstance(repo_info, dict) else 0,
+        "open_issues": repo_info.get("open_issues_count", 0) if isinstance(repo_info, dict) else 0,
+        "has_discussions": repo_info.get("has_discussions", False) if isinstance(repo_info, dict) else False,
+    }
+    beacons_found = [
+        {
+            "fullName": item.get("fullName"),
+            "url": item.get("url"),
+            "description": str(item.get("description") or "")[:120],
+            "updatedAt": item.get("updatedAt"),
+        }
+        for item in (a2a_repos if isinstance(a2a_repos, list) else [])
+        if item.get("fullName") and item.get("fullName") != repo
+    ]
+
+    return {
+        "status": "ok",
+        "repo": repo,
+        "repo_stats": repo_stats,
+        "inbound_matched": len(candidates),
+        "newly_recorded": newly_recorded,
+        "beacons_found": beacons_found,
+    }

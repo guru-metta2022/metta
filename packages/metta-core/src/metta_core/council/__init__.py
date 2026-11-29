@@ -34,6 +34,7 @@ from metta_core.council.identity import (
     canonical_json_bytes,
 )
 from metta_core.council.telemetry import (
+    sync_github_activity,
     sync_vercel_discovery_logs,
 )
 
@@ -64,5 +65,6 @@ __all__ = [
     "is_safe_public_https_url",
     "MettaIdentity",
     "canonical_json_bytes",
+    "sync_github_activity",
     "sync_vercel_discovery_logs",
 ]

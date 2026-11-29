@@ -577,7 +577,7 @@ You ❯ I am overwhelmed trying to coordinate multiple cross-team initiatives wi
 
 **Built-in CLI Commands:**
 * `uv run metta identity --export` — Inspect or export persistent Ed25519 identity (`/.well-known/metta.pub`) and signed manifest (`/.well-known/metta.json`).
-* `uv run metta contacts --sync-vercel` — Display inbound/outbound external agent & MCP contacts and ingest static `/.well-known/*` crawler sightings from Vercel CDN logs.
+* `uv run metta contacts --sync` — Check GitHub repo activity (Issues, PRs, Comments, Stars, Forks, A2A repo discovery), Vercel CDN discovery crawlers, and external MCP contacts in one unified view (`--sync-github` / `--sync-vercel`).
 * `uv run metta ehipassiko [--dry-run] [--force]` — Run the Mode B autonomous A2A discovery & signed handshake envoy against public opt-in beacons.
 * `/precepts` — Print the 5 core AI safety invariants and operational boundaries.
 * `/graph` — Inspect the decision resolution map pathways.
@@ -659,12 +659,12 @@ cp .env.example .env
 ```
 *(Key fields include `GEMINI_API_KEY` (for default BYOAI provider: Gemini 3.8 Flash), optional `TYPESAFE_API_KEY`, and optional `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`. If Supabase is omitted, Metta falls back gracefully to a local SQLite database).*
 
-### 3. Run Automated Test Suites (69 Tests Verified)
+### 3. Run Automated Test Suites (70 Tests Verified)
 ```bash
 # 1. Test Shared TypeScript/JS Commons (3 tests)
 npm run test --workspace=packages/common
 
-# 2. Test Python Core Engine, Council, Envoy, Identity & Telemetry (52 tests)
+# 2. Test Python Core Engine, Council, Envoy, Identity & Telemetry (53 tests)
 cd packages/metta-core && uv run pytest
 
 # 3. Test FastAPI Server & REST Endpoints (14 tests)

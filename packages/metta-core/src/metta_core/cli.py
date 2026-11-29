@@ -137,12 +137,29 @@ async def run_contacts_cli(
     limit: int = 20,
     channel: str | None = None,
     sync_vercel: bool = False,
+    sync_github: bool = False,
     since: str = "6h",
 ):
-    from metta_core.council.telemetry import sync_vercel_discovery_logs
+    from metta_core.council.telemetry import sync_github_activity, sync_vercel_discovery_logs
 
     agent = AIAgent()
     source_label = "Supabase + SQLite" if getattr(agent._memory_store, "is_configured", False) else "Local SQLite"
+
+    if sync_github:
+        with console.status("[bold cyan]Checking GitHub repo activity & A2A beacon ecosystem...[/bold cyan]"):
+            gh_summary = await sync_github_activity(agent._memory_store)
+        if gh_summary.get("status") == "ok":
+            stats = gh_summary.get("repo_stats", {})
+            console.print(
+                f"[dim]GitHub sync ({gh_summary['repo']}): stars={stats.get('stars', 0)}, "
+                f"forks={stats.get('forks', 0)}, open_issues={stats.get('open_issues', 0)} | "
+                f"external interactions={gh_summary['inbound_matched']} (newly recorded {gh_summary['newly_recorded']}) | "
+                f"A2A repos discovered={len(gh_summary.get('beacons_found', []))}[/dim]"
+            )
+            for b in gh_summary.get("beacons_found", [])[:5]:
+                console.print(f"  [cyan]• {b['fullName']}[/cyan] ({b.get('updatedAt', '')[:10]}): {b.get('description') or b['url']}")
+        else:
+            console.print(f"[yellow]GitHub sync skipped ({gh_summary.get('reason')})[/yellow]")
 
     if sync_vercel:
         with console.status(f"[bold cyan]Inspecting Vercel CDN discovery logs (since {since})...[/bold cyan]"):
@@ -197,6 +214,7 @@ async def run_contacts_cli(
 async def run_ehipassiko_cli(
     dry_run: bool = False,
     force: bool = False,
+    sync_github: bool = True,
     sync_vercel: bool = True,
     since: str = "6h",
 ):
@@ -209,8 +227,18 @@ async def run_ehipassiko_cli(
         summary = await runner.discover_and_handshake(
             dry_run=dry_run,
             force=force,
+            sync_github=sync_github and not dry_run,
             sync_vercel=sync_vercel and not dry_run,
             vercel_since=since,
+        )
+
+    gsync = summary.get("github_sync")
+    if isinstance(gsync, dict) and gsync.get("status") == "ok":
+        stats = gsync.get("repo_stats", {})
+        console.print(
+            f"[dim]GitHub sync: stars={stats.get('stars', 0)}, forks={stats.get('forks', 0)}, "
+            f"external interactions={gsync['inbound_matched']} (newly recorded {gsync['newly_recorded']}), "
+            f"A2A repos={len(gsync.get('beacons_found', []))}[/dim]"
         )
 
     vsync = summary.get("vercel_sync")
@@ -283,19 +311,27 @@ async def async_main():
         args = sys.argv[2:]
         dry_run = "--dry-run" in args
         force = "--force" in args
+        sync_github = "--no-sync-github" not in args
         sync_vercel = "--no-sync-vercel" not in args
         since = "6h"
         for i, arg in enumerate(args):
             if arg == "--since" and i + 1 < len(args):
                 since = args[i + 1]
-        await run_ehipassiko_cli(dry_run=dry_run, force=force, sync_vercel=sync_vercel, since=since)
+        await run_ehipassiko_cli(
+            dry_run=dry_run,
+            force=force,
+            sync_github=sync_github,
+            sync_vercel=sync_vercel,
+            since=since,
+        )
         return
 
     if len(sys.argv) > 1 and sys.argv[1].lower() in ["contacts", "/contacts"]:
         limit = 20
         channel = None
         args = sys.argv[2:]
-        sync_vercel = "--sync-vercel" in args
+        sync_vercel = "--sync-vercel" in args or "--sync" in args
+        sync_github = "--sync-github" in args or "--sync" in args
         since = "6h"
         for i, arg in enumerate(args):
             if arg == "--channel" and i + 1 < len(args):
@@ -304,7 +340,13 @@ async def async_main():
                 limit = int(args[i + 1])
             elif arg == "--since" and i + 1 < len(args):
                 since = args[i + 1]
-        await run_contacts_cli(limit=limit, channel=channel, sync_vercel=sync_vercel, since=since)
+        await run_contacts_cli(
+            limit=limit,
+            channel=channel,
+            sync_vercel=sync_vercel,
+            sync_github=sync_github,
+            since=since,
+        )
         return
 
     if len(sys.argv) > 1 and sys.argv[1].lower() in ["envoy", "/envoy"]:
