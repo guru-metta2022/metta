@@ -185,6 +185,36 @@ async def test_github_activity_sync_filters_self_and_deduplicates():
         ],
         "pulls": [],
         "comments": [],
+        "discussions_resp": {
+            "data": {
+                "repository": {
+                    "discussions": {
+                        "nodes": [
+                            {
+                                "id": "D_ext1",
+                                "number": 1,
+                                "title": "External A2A greeting",
+                                "url": "https://github.com/guru-metta2022/metta/discussions/1",
+                                "author": {"login": "external-bot"},
+                                "createdAt": "2026-11-29T09:00:00Z",
+                                "comments": {
+                                    "nodes": [
+                                        {
+                                            "id": "DC_self",
+                                            "author": {"login": "guru-metta2022"},
+                                            "body": "Welcome",
+                                            "createdAt": "2026-11-29T09:05:00Z",
+                                            "url": "https://github.com/guru-metta2022/metta/discussions/1#c1",
+                                        }
+                                    ]
+                                },
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        "a2a_submission": {"number": 6, "state": "open", "comments": 0, "html_url": "https://github.com/stliu/a2acards/issues/6"},
         "a2a_repos": [
             {"fullName": "stliu/a2acards", "url": "https://github.com/stliu/a2acards", "description": "Open A2A directory", "updatedAt": "2026-11-24T00:00:00Z"}
         ],
@@ -193,9 +223,10 @@ async def test_github_activity_sync_filters_self_and_deduplicates():
         store = SQLiteMemoryStore(str(Path(tmpdir) / "gh.db"))
         first = await sync_github_activity(store, raw_repo_data=sample)
         assert first["status"] == "ok"
-        assert first["inbound_matched"] == 1
-        assert first["newly_recorded"] == 1
+        assert first["inbound_matched"] == 2
+        assert first["newly_recorded"] == 2
         assert first["repo_stats"]["stars"] == 3
+        assert first["a2acards_submission"]["issue"] == 6
         assert len(first["beacons_found"]) == 1
 
         second = await sync_github_activity(store, raw_repo_data=sample)

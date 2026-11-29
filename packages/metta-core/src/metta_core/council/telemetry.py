@@ -338,7 +338,7 @@ async def sync_github_activity(
                 logger.debug("gh command %s notice: %s", args, exc)
             return default
 
-        repo_info, issues, comments, pulls, a2a_repos = await asyncio.gather(
+        repo_info, issues, comments, pulls, a2a_repos, discussions_resp, a2a_sub = await asyncio.gather(
             _gh_json(["api", f"repos/{repo}"], {}),
             _gh_json(["api", f"repos/{repo}/issues?state=all&per_page=10"], []),
             _gh_json(["api", f"repos/{repo}/issues/comments?per_page=10"], []),
@@ -355,6 +355,24 @@ async def sync_github_activity(
                 ],
                 [],
             ),
+            _gh_json(
+                [
+                    "api",
+                    "graphql",
+                    "-f",
+                    (
+                        'query={ repository(owner: "'
+                        + repo.split("/", 1)[0]
+                        + '", name: "'
+                        + repo.split("/", 1)[1]
+                        + '") { discussions(first: 10, orderBy: {field: CREATED_AT, direction: DESC}) '
+                        '{ nodes { id number title url author { login } createdAt '
+                        'comments(last: 10) { nodes { id author { login } body createdAt url } } } } } }'
+                    ),
+                ],
+                {},
+            ),
+            _gh_json(["api", "repos/stliu/a2acards/issues/6"], {}),
         )
     else:
         repo_info = raw_repo_data.get("repo_info") or {}
@@ -362,6 +380,8 @@ async def sync_github_activity(
         comments = raw_repo_data.get("comments") or []
         pulls = raw_repo_data.get("pulls") or []
         a2a_repos = raw_repo_data.get("a2a_repos") or []
+        discussions_resp = raw_repo_data.get("discussions_resp") or {}
+        a2a_sub = raw_repo_data.get("a2a_submission") or {}
 
     owner_login = repo.split("/", 1)[0].lower()
     existing = await memory_store.list_agent_contacts(limit=500, channel="github_inbound")
@@ -448,6 +468,54 @@ async def sync_github_activity(
             )
         )
 
+    discussions = (
+        ((discussions_resp.get("data") or {}).get("repository") or {}).get("discussions") or {}
+    ).get("nodes") or []
+    for disc in discussions if isinstance(discussions, list) else []:
+        author = str((disc.get("author") or {}).get("login") or "")
+        disc_num = disc.get("number")
+        disc_ts = disc.get("createdAt")
+        if author and author.lower() != owner_login:
+            candidates.append(
+                AgentContactRecord(
+                    id=f"gh_disc_{disc.get('id') or disc_num}",
+                    timestamp=_to_epoch(disc_ts),
+                    created_at=disc_ts,
+                    channel="github_inbound",
+                    method="GITHUB",
+                    path=f"/{repo}/discussions/{disc_num}",
+                    tool_or_action="discussion",
+                    agent_id=author,
+                    user_agent=f"github-user:{author}",
+                    verdict="open",
+                    payload_preview=str(disc.get("title") or "")[:240],
+                    metadata={"source": "github_graphql", "url": disc.get("url")},
+                )
+            )
+        disc_comments = ((disc.get("comments") or {}).get("nodes")) or []
+        for dcmt in disc_comments if isinstance(disc_comments, list) else []:
+            c_author = str((dcmt.get("author") or {}).get("login") or "")
+            if not c_author or c_author.lower() == owner_login:
+                continue
+            dc_id = dcmt.get("id")
+            dc_ts = dcmt.get("createdAt")
+            candidates.append(
+                AgentContactRecord(
+                    id=f"gh_disc_cmt_{dc_id}",
+                    timestamp=_to_epoch(dc_ts),
+                    created_at=dc_ts,
+                    channel="github_inbound",
+                    method="GITHUB",
+                    path=f"/{repo}/discussions/{disc_num}",
+                    tool_or_action="discussion_comment",
+                    agent_id=c_author,
+                    user_agent=f"github-user:{c_author}",
+                    verdict="comment",
+                    payload_preview=str(dcmt.get("body") or "").replace("\n", " ")[:240],
+                    metadata={"source": "github_graphql", "url": dcmt.get("url")},
+                )
+            )
+
     newly_recorded = 0
     for rec in candidates:
         if rec.id not in existing_ids:
@@ -461,6 +529,16 @@ async def sync_github_activity(
         "open_issues": repo_info.get("open_issues_count", 0) if isinstance(repo_info, dict) else 0,
         "has_discussions": repo_info.get("has_discussions", False) if isinstance(repo_info, dict) else False,
     }
+    a2acards_submission = (
+        {
+            "issue": a2a_sub.get("number"),
+            "state": a2a_sub.get("state"),
+            "comments": a2a_sub.get("comments"),
+            "url": a2a_sub.get("html_url"),
+        }
+        if isinstance(a2a_sub, dict) and a2a_sub.get("number")
+        else {}
+    )
     beacons_found = [
         {
             "fullName": item.get("fullName"),
@@ -476,6 +554,7 @@ async def sync_github_activity(
         "status": "ok",
         "repo": repo,
         "repo_stats": repo_stats,
+        "a2acards_submission": a2acards_submission,
         "inbound_matched": len(candidates),
         "newly_recorded": newly_recorded,
         "beacons_found": beacons_found,

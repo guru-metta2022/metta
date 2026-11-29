@@ -150,9 +150,12 @@ async def run_contacts_cli(
             gh_summary = await sync_github_activity(agent._memory_store)
         if gh_summary.get("status") == "ok":
             stats = gh_summary.get("repo_stats", {})
+            sub = gh_summary.get("a2acards_submission") or {}
+            sub_str = f" | a2acards#{sub['issue']}={sub['state']}({sub.get('comments', 0)} comments)" if sub else ""
             console.print(
                 f"[dim]GitHub sync ({gh_summary['repo']}): stars={stats.get('stars', 0)}, "
-                f"forks={stats.get('forks', 0)}, open_issues={stats.get('open_issues', 0)} | "
+                f"forks={stats.get('forks', 0)}, open_issues={stats.get('open_issues', 0)}, "
+                f"discussions={stats.get('has_discussions', False)}{sub_str} | "
                 f"external interactions={gh_summary['inbound_matched']} (newly recorded {gh_summary['newly_recorded']}) | "
                 f"A2A repos discovered={len(gh_summary.get('beacons_found', []))}[/dim]"
             )
