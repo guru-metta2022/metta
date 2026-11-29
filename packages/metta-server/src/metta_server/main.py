@@ -670,7 +670,19 @@ async def get_agent_card(request: Request):
         "version": "0.3.1",
         "protocolVersion": "1.0",
         "openapiUrl": "https://metta-webapp.vercel.app/api/openapi.json",
-        "capabilities": {"mcp": True, "a2a": True, "streaming": False},
+        "supportedInterfaces": [
+            {
+                "url": "https://metta-webapp.vercel.app/api/council/envoy",
+                "protocolBinding": "HTTP+JSON",
+                "protocolVersion": "1.0",
+            },
+            {
+                "url": "https://metta-webapp.vercel.app/mcp",
+                "protocolBinding": "JSONRPC",
+                "protocolVersion": "1.0",
+            },
+        ],
+        "capabilities": {"mcp": True, "a2a": True, "streaming": False, "extendedAgentCard": False},
         "interfaces": manifest.get("endpoints", {}),
         "invariants": manifest.get("invariants", []),
     }

@@ -1,9 +1,8 @@
 {
   "name": "Metta Decision Safety & Council Sangha",
   "description": "Advisory pre-execution decision safety, multi-model council deliberation, and ethical alchemy layer rooted in Ahimsa (non-harm) and the Five Precepts. Metta advises; the calling agent retains execution authority.",
-  "url": "https://metta-webapp.vercel.app",
   "version": "0.3.1",
-  "protocolVersion": "1.0",
+  "iconUrl": "https://metta-webapp.vercel.app/favicon.svg",
   "provider": {
     "organization": "Project Metta",
     "url": "https://github.com/guru-metta2022/metta",
@@ -14,10 +13,23 @@
   "identity": "https://metta-webapp.vercel.app/.well-known/metta.pub",
   "signedManifest": "https://metta-webapp.vercel.app/.well-known/metta.json",
   "mcpManifest": "https://metta-webapp.vercel.app/.well-known/mcp.json",
+  "supportedInterfaces": [
+    {
+      "url": "https://metta-webapp.vercel.app/api/council/envoy",
+      "protocolBinding": "HTTP+JSON",
+      "protocolVersion": "1.0"
+    },
+    {
+      "url": "https://metta-webapp.vercel.app/mcp",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
   "capabilities": {
     "streaming": false,
     "pushNotifications": false,
     "stateTransitionHistory": false,
+    "extendedAgentCard": false,
     "mcp": true,
     "a2a": true,
     "verifiedEd25519Handshake": true

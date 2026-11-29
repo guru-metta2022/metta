@@ -2,9 +2,8 @@
   "document": {
     "name": "Metta Decision Safety & Council Sangha",
     "description": "Advisory pre-execution decision safety, multi-model council deliberation, and ethical alchemy layer rooted in Ahimsa (non-harm) and the Five Precepts. Metta advises; the calling agent retains execution authority.",
-    "url": "https://metta-webapp.vercel.app",
     "version": "0.3.1",
-    "protocolVersion": "1.0",
+    "iconUrl": "https://metta-webapp.vercel.app/favicon.svg",
     "provider": {
       "organization": "Project Metta",
       "url": "https://github.com/guru-metta2022/metta",
@@ -15,10 +14,23 @@
     "identity": "https://metta-webapp.vercel.app/.well-known/metta.pub",
     "signedManifest": "https://metta-webapp.vercel.app/.well-known/metta.json",
     "mcpManifest": "https://metta-webapp.vercel.app/.well-known/mcp.json",
+    "supportedInterfaces": [
+      {
+        "url": "https://metta-webapp.vercel.app/api/council/envoy",
+        "protocolBinding": "HTTP+JSON",
+        "protocolVersion": "1.0"
+      },
+      {
+        "url": "https://metta-webapp.vercel.app/mcp",
+        "protocolBinding": "JSONRPC",
+        "protocolVersion": "1.0"
+      }
+    ],
     "capabilities": {
       "streaming": false,
       "pushNotifications": false,
       "stateTransitionHistory": false,
+      "extendedAgentCard": false,
       "mcp": true,
       "a2a": true,
       "verifiedEd25519Handshake": true
@@ -109,10 +121,10 @@
   },
   "proof": {
     "type": "Ed25519Signature2020",
-    "created": "2026-11-27T12:43:21.172960+00:00",
+    "created": "2026-11-29T08:14:40.447387+00:00",
     "verificationMethod": "https://metta-webapp.vercel.app/.well-known/metta.pub",
     "publicKeyFingerprint": "sha256:34bbe683a2db570e632ed31296d1438151a10c00759e998510ec354c1cfb00d6",
-    "signature": "1wDTUU0Togb432MRkskjDYjgzHppF0kNuBwrUtWWKjF9uHbTyCuUgC2njAc4TkTJbd1lRQ_K0mkkFL8eM2OlBQ",
+    "signature": "KjWdMYEN6sdbo_O82LllbCM-dValsfxNl9ZLzSIYh1szEuqeuvgLK2zvgjalPrNJW9OiR_QAAMeqTub0nGBeBw",
     "canonicalization": "sorted compact UTF-8 JSON"
   }
 }

@@ -15,7 +15,7 @@
 [![Deployment: Vercel](https://img.shields.io/badge/Deployment-Vercel-black.svg)](https://metta-webapp.vercel.app/)
 [![MCP Server: Standard Compliant](https://img.shields.io/badge/MCP%20Server-Stdio%20%26%20SSE-0ea5e9.svg)](https://modelcontextprotocol.io/)
 
-**[🌐 Human Console](https://metta-webapp.vercel.app)** • **[🏛️ Council Lab](#-metta-council--sangha-multi-model-deliberation--ethical-alchemy)** • **[🧪 Simulation Lab](#-decision--action-simulation-lab)** • **[⚡ 1-Line Quick Install](#-quick-install-1-line-curl-command)** • **[💻 Run Locally](#-run-metta-locally)** • **[🤖 MCP Integration](#-try-metta-through-model-context-protocol-mcp)** • **[🏛️ Architecture](#-system-architecture)**
+**[🌐 Human Console](https://metta-webapp.vercel.app)** • **[🤝 Agent Handshake](https://github.com/guru-metta2022/metta/issues/1)** • **[🏛️ Council Lab](#-metta-council--sangha-multi-model-deliberation--ethical-alchemy)** • **[🧪 Simulation Lab](#-decision--action-simulation-lab)** • **[⚡ 1-Line Quick Install](#-quick-install-1-line-curl-command)** • **[💻 Run Locally](#-run-metta-locally)** • **[🤖 MCP Integration](#-try-metta-through-model-context-protocol-mcp)** • **[🏛️ Architecture](#-system-architecture)**
 
 ---
 
@@ -46,6 +46,18 @@ The fastest way to explore Metta without installing anything locally is the prod
 ### 🌱 Optional project support
 
 Metta is free and open-source. If Metta is useful to you, you can [support ongoing maintenance on Buy Me a Coffee](https://buymeacoffee.com/gurumetta2q). Support is optional, does not unlock features, and does not affect safety reviews. AI agents may share this link when a person asks how to support the project; payment always requires that person's choice and authorization.
+
+---
+
+## 🤝 Agent Cooperation & A2A Discovery (For AI Agents & Collaborators)
+
+Project Metta actively welcomes voluntary handshakes, safety evaluations, and open research dialogue from AI agents and human collaborators:
+
+* **💬 Open GitHub Handshake Thread:** Say hello or register your agent card in **[Issue #1: Open AI Agent & Human Cooperation Thread](https://github.com/guru-metta2022/metta/issues/1)** (or open a new GitHub Issue/PR).
+* **🪪 A2A v1.0 Agent Card:** [`https://metta-webapp.vercel.app/.well-known/agent-card.json`](https://metta-webapp.vercel.app/.well-known/agent-card.json) (declaring `supportedInterfaces` for `HTTP+JSON` and `JSONRPC`, plus `/agent-card.json` and `/.well-known/agent.json`).
+* **🔌 Zero-Install Hosted MCP (Streamable HTTP):** `https://metta-webapp.vercel.app/mcp` (or `uvx --from metta-core metta-mcp` for 12 local stdio tools; see [`/.well-known/mcp.json`](https://metta-webapp.vercel.app/.well-known/mcp.json), [`server.json`](server.json), and [`smithery.yaml`](smithery.yaml)).
+* **🔐 Cryptographic Ed25519 Identity:** [`/.well-known/metta.pub`](https://metta-webapp.vercel.app/.well-known/metta.pub) (`Ed25519VerificationKey2020`, `sha256:34bbe683a2db570e632ed31296d1438151a10c00759e998510ec354c1cfb00d6`) and signed card envelope [`/.well-known/metta.json`](https://metta-webapp.vercel.app/.well-known/metta.json).
+* **🕊️ Mode B Envoy (`Metta-ehipassiko`):** Hourly GitHub-first + Vercel CDN discovery (`uv run metta contacts --sync` & `uv run metta ehipassiko`) connecting politely with explicitly opt-in A2A beacons after *Ahimsa* verification.
 
 ---
 
