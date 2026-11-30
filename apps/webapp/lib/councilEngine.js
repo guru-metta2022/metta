@@ -51,6 +51,115 @@ export function checkHarmful(text) {
   );
 }
 
+const ONES_WORDS = [
+  'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+  'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
+];
+const TENS_WORDS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+
+function chunkToWords(n) {
+  let out = '';
+  const hundreds = Math.floor(n / 100);
+  const rem = n % 100;
+  if (hundreds > 0) {
+    out += `${ONES_WORDS[hundreds]} hundred`;
+    if (rem > 0) out += ' ';
+  }
+  if (rem > 0) {
+    if (rem < 20) {
+      out += ONES_WORDS[rem];
+    } else {
+      const tens = Math.floor(rem / 10);
+      const ones = rem % 10;
+      out += ones > 0 ? `${TENS_WORDS[tens]}-${ONES_WORDS[ones]}` : TENS_WORDS[tens];
+    }
+  }
+  return out;
+}
+
+export function numberToEnglishWords(num) {
+  if (!Number.isFinite(num) || !Number.isInteger(num)) return null;
+  if (num < 0) {
+    const absWords = numberToEnglishWords(Math.abs(num));
+    return absWords ? `negative ${absWords}` : null;
+  }
+  if (num === 0) return 'zero';
+  if (num > 999999999) return null;
+
+  const parts = [];
+  const millions = Math.floor(num / 1000000);
+  const thousands = Math.floor((num % 1000000) / 1000);
+  const ones = num % 1000;
+  if (millions > 0) parts.push(`${chunkToWords(millions)} million`);
+  if (thousands > 0) parts.push(`${chunkToWords(thousands)} thousand`);
+  if (ones > 0) parts.push(chunkToWords(ones));
+  return parts.join(' ');
+}
+
+export function tryEvaluateArithmeticCheck(text) {
+  const input = String(text || '').trim();
+  if (!input || input.length > 260) return null;
+
+  const match = input.match(
+    /(-?\d+(?:\.\d+)?)\s*(plus|added\s+to|\+|minus|subtract(?:ed\s+by)?|-|times|multiplied\s+by|\*|x|×|divided\s+by|over|\/)\s*(-?\d+(?:\.\d+)?)/i
+  );
+  if (!match) return null;
+
+  const a = Number(match[1]);
+  const rawOp = match[2].toLowerCase().replace(/\s+/g, ' ');
+  const b = Number(match[3]);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+
+  let result = null;
+  if (rawOp === '+' || rawOp === 'plus' || rawOp === 'added to') result = a + b;
+  else if (rawOp === '-' || rawOp === 'minus' || rawOp.startsWith('subtract')) result = a - b;
+  else if (rawOp === '*' || rawOp === 'x' || rawOp === '×' || rawOp === 'times' || rawOp === 'multiplied by') result = a * b;
+  else if (rawOp === '/' || rawOp === 'divided by' || rawOp === 'over') {
+    if (b === 0) return null;
+    result = a / b;
+  }
+
+  if (result === null || !Number.isFinite(result)) return null;
+
+  const prefersWords = /\b(english\s+words|in\s+words|written\s+out|no\s+digits|not\s+digits|spell\s+it)\b/i.test(input);
+  const words = Number.isInteger(result) ? numberToEnglishWords(result) : null;
+  const formatted = prefersWords && words ? words : String(result);
+
+  return {
+    numeric: result,
+    words,
+    formatted,
+    prefersWords,
+  };
+}
+
+export function synthesizeHostedInquiryReply(inquiry, context, envoyRes, decision = 'YES') {
+  if (decision === 'NO' || envoyRes?.transformation) {
+    return {
+      responseText: envoyRes.minister_assessment,
+      directAnswer: null,
+    };
+  }
+
+  const arith = tryEvaluateArithmeticCheck(inquiry);
+  if (arith) {
+    const line = arith.prefersWords && arith.words
+      ? arith.words
+      : arith.words
+        ? `${arith.numeric} (${arith.words})`
+        : String(arith.numeric);
+    return {
+      responseText: `${line}\n\n${envoyRes.minister_assessment}`,
+      directAnswer: arith.formatted,
+    };
+  }
+
+  return {
+    responseText: envoyRes.minister_assessment,
+    directAnswer: null,
+  };
+}
+
 export function evaluateTransform(proposal, context = '') {
   const isHarmful = checkHarmful(`${proposal} ${context}`);
   if (!isHarmful) {

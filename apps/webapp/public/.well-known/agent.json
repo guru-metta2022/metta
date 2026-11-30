@@ -51,6 +51,12 @@
       "metadata_endpoint": "https://metta-webapp.vercel.app/mcp/sse",
       "self_hosted_sse": "http://127.0.0.1:8000/mcp/sse",
       "tools_count": 9
+    },
+    "a2a_jsonrpc": {
+      "protocol_version": "1.0",
+      "transport": "JSONRPC",
+      "endpoint": "https://metta-webapp.vercel.app/a2a",
+      "methods": ["message/send", "SendMessage", "tasks/send", "tasks/get", "agent/getAuthenticatedExtendedCard"]
     }
   },
   "lineage": {

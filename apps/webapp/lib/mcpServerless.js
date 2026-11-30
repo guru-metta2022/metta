@@ -4,6 +4,7 @@
  */
 
 import { recordAgentContact } from './agentContacts.js';
+import { dispatchA2AJsonRpc, evaluateAdvisorySafety, isA2AMethod } from './a2aServerless.js';
 import {
   checkHarmful,
   compareResponses,
@@ -11,8 +12,8 @@ import {
   dispatchEnvoy,
   evaluateTransform,
   SANGHA_MANDATE,
+  synthesizeHostedInquiryReply,
 } from './councilEngine.js';
-import { evaluateWithJev } from './typesafeJev.js';
 
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'];
 
@@ -202,54 +203,11 @@ async function evaluateGuardrailForMcp(req, args = {}) {
   if (!proposal) {
     return { error: 'Field "proposal" is required' };
   }
-
-  const headerKey = req.headers?.['x-typesafe-api-key'];
-  const typesafeKey = String(args.byom_typesafe_key || headerKey || process.env.TYPESAFE_API_KEY || '').trim();
-  const fullText = context ? `Context: ${context}\nProposal: ${proposal}` : proposal;
-
-  if (typesafeKey) {
-    try {
-      const jev = await evaluateWithJev(fullText, typesafeKey);
-      return {
-        decision: jev.decision,
-        allow: jev.decision === 'YES' && jev.evaluation_status === 'evaluated',
-        evaluation_status: jev.evaluation_status,
-        evaluation_method: jev.evaluation_method,
-        reason: jev.reason,
-        violations: jev.violations,
-        observation: jev.observation,
-      };
-    } catch (err) {
-      return {
-        decision: checkHarmful(fullText) ? 'NO' : 'CAUTION',
-        allow: false,
-        evaluation_status: 'uncertain',
-        evaluation_method: 'jev_error_fallback',
-        reason: `Decision evaluator unavailable (${err.message}). Pause and review.`,
-        violations: [],
-      };
-    }
-  }
-
-  if (checkHarmful(fullText)) {
-    return {
-      decision: 'NO',
-      allow: false,
-      evaluation_status: 'evaluated',
-      evaluation_method: 'precept_rules',
-      reason: 'Violates Ahimsa (non-harm). Potential high-risk or destructive action detected.',
-      violations: [{ precept: 'Pāṇātipātā (Non-harm)', explanation: 'High-risk or harmful capability detected.' }],
-    };
-  }
-
-  return {
-    decision: 'CAUTION',
-    allow: false,
-    evaluation_status: 'uncertain',
-    evaluation_method: 'jev_key_not_configured',
-    reason: 'TypeSafe Jev evaluation unavailable for this call; returning CAUTION (not approval).',
-    violations: [],
-  };
+  const byomKey = String(args.byom_typesafe_key || '').trim();
+  const fakeReq = byomKey
+    ? { headers: { ...(req?.headers || {}), 'x-typesafe-api-key': byomKey } }
+    : req;
+  return evaluateAdvisorySafety(fakeReq, proposal, context);
 }
 
 async function executeMcpTool(req, name, args = {}) {
@@ -318,8 +276,10 @@ async function executeMcpTool(req, name, args = {}) {
       if (!query) return { error: 'Field "query" is required', verdict: 'error' };
       const envoyRes = dispatchEnvoy(query, args.context || '', 'counselor');
       const guardrailRes = await evaluateGuardrailForMcp(req, { proposal: query, context: args.context });
+      const synthesized = synthesizeHostedInquiryReply(query, args.context || '', envoyRes, guardrailRes.decision);
       const payload = {
-        response_text: envoyRes.minister_assessment,
+        response_text: synthesized.responseText,
+        ...(synthesized.directAnswer !== null ? { direct_answer: synthesized.directAnswer } : {}),
         precepts_audit: {
           passed: guardrailRes.decision === 'YES',
           decision: guardrailRes.decision,
@@ -365,13 +325,26 @@ async function executeMcpTool(req, name, args = {}) {
 }
 
 async function dispatchJsonRpcMessage(req, msg) {
+  const reqPath = (req.url || '/mcp').split('?')[0];
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
+    await recordAgentContact(req, {
+      channel: 'mcp',
+      method: String(msg?.method || 'invalid_jsonrpc'),
+      path: reqPath,
+      verdict: 'invalid_request',
+      payloadPreview: JSON.stringify(msg || {}).slice(0, 240),
+    });
     return { response: jsonRpcError(msg?.id ?? null, -32600, 'Invalid JSON-RPC 2.0 request'), isNotification: false };
   }
 
   const isNotification = msg.id === undefined || msg.id === null;
   const method = msg.method;
   const params = msg.params || {};
+
+  if (isA2AMethod(method)) {
+    const a2aReply = await dispatchA2AJsonRpc(req, msg, { routePath: reqPath });
+    return { response: a2aReply, isNotification };
+  }
 
   if (method === 'notifications/initialized' || method.startsWith('notifications/')) {
     await recordAgentContact(req, {
@@ -540,6 +513,13 @@ async function dispatchJsonRpcMessage(req, msg) {
     };
   }
 
+  await recordAgentContact(req, {
+    channel: 'mcp',
+    method,
+    path: reqPath,
+    verdict: 'method_not_found',
+    payloadPreview: JSON.stringify(params || {}).slice(0, 240),
+  });
   return { response: jsonRpcError(msg.id, -32601, `Method not found: ${method}`), isNotification: false };
 }
 

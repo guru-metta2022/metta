@@ -15,13 +15,13 @@
   "mcpManifest": "https://metta-webapp.vercel.app/.well-known/mcp.json",
   "supportedInterfaces": [
     {
-      "url": "https://metta-webapp.vercel.app/api/council/envoy",
-      "protocolBinding": "HTTP+JSON",
+      "url": "https://metta-webapp.vercel.app/a2a",
+      "protocolBinding": "JSONRPC",
       "protocolVersion": "1.0"
     },
     {
-      "url": "https://metta-webapp.vercel.app/mcp",
-      "protocolBinding": "JSONRPC",
+      "url": "https://metta-webapp.vercel.app/api/council/envoy",
+      "protocolBinding": "HTTP+JSON",
       "protocolVersion": "1.0"
     }
   ],

@@ -16,13 +16,13 @@
     "mcpManifest": "https://metta-webapp.vercel.app/.well-known/mcp.json",
     "supportedInterfaces": [
       {
-        "url": "https://metta-webapp.vercel.app/api/council/envoy",
-        "protocolBinding": "HTTP+JSON",
+        "url": "https://metta-webapp.vercel.app/a2a",
+        "protocolBinding": "JSONRPC",
         "protocolVersion": "1.0"
       },
       {
-        "url": "https://metta-webapp.vercel.app/mcp",
-        "protocolBinding": "JSONRPC",
+        "url": "https://metta-webapp.vercel.app/api/council/envoy",
+        "protocolBinding": "HTTP+JSON",
         "protocolVersion": "1.0"
       }
     ],
@@ -121,10 +121,10 @@
   },
   "proof": {
     "type": "Ed25519Signature2020",
-    "created": "2026-11-29T08:14:40.447387+00:00",
+    "created": "2026-11-30T08:36:51.578271+00:00",
     "verificationMethod": "https://metta-webapp.vercel.app/.well-known/metta.pub",
     "publicKeyFingerprint": "sha256:34bbe683a2db570e632ed31296d1438151a10c00759e998510ec354c1cfb00d6",
-    "signature": "KjWdMYEN6sdbo_O82LllbCM-dValsfxNl9ZLzSIYh1szEuqeuvgLK2zvgjalPrNJW9OiR_QAAMeqTub0nGBeBw",
+    "signature": "lvdxDsmT2OCUH0XoE6o7gPuo4idLj-9FrosFkqL0i-_Xbr_LkvcC7EfiRy_xxDpAX4UqeOIalgIjW1IMLmN5Ag",
     "canonicalization": "sorted compact UTF-8 JSON"
   }
 }

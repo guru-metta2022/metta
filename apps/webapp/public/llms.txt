@@ -11,6 +11,7 @@
 - [Headless API](https://metta-webapp.vercel.app/api/headless): Submit proposals with optional context; use `verbose: true` for rationale and `include_human_response: true` for a separate human-facing response. It uses TypeSafe Jev when a Jev key is configured; otherwise it returns `CAUTION`.
 - [Human conversation API](https://metta-webapp.vercel.app/api/interact): Let another application offer a person-facing reflection. It uses TypeSafe Jev when configured and a selected Gemini or OpenAI-compatible model for the generated response.
 - [Hosted MCP Endpoint (Streamable HTTP)](https://metta-webapp.vercel.app/mcp): Stateless MCP JSON-RPC 2.0 endpoint exposing 9 tools (`/.well-known/mcp.json`).
+- [Hosted A2A JSON-RPC Endpoint](https://metta-webapp.vercel.app/a2a): A2A v1.0 JSON-RPC 2.0 endpoint supporting `message/send`, `SendMessage`, `tasks/send`, and `tasks/get`.
 - [A2A Agent Card & Discovery](https://metta-webapp.vercel.app/.well-known/agent-card.json): Standardized Agent-to-Agent discovery cards (`/.well-known/agent-card.json`, `/agent-card.json`, `/.well-known/agent.json`).
 - [Cryptographic Ed25519 Identity](https://metta-webapp.vercel.app/.well-known/metta.pub): Persistent `Ed25519VerificationKey2020` public identity and [Signed Manifest](https://metta-webapp.vercel.app/.well-known/metta.json).
 - [OpenAPI 3.1 Specification](https://metta-webapp.vercel.app/api/openapi.json): Machine-readable API schema for hosted endpoints.

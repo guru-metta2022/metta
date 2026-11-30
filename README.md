@@ -529,6 +529,7 @@ curl -s -X POST https://metta-webapp.vercel.app/mcp \
 
 Machine-readable discovery & verified Ed25519 identity endpoints:
 * **MCP Discovery Descriptor:** `https://metta-webapp.vercel.app/.well-known/mcp.json`
+* **Hosted A2A JSON-RPC 2.0 (`v1.0`):** `https://metta-webapp.vercel.app/a2a` (`message/send`, `SendMessage`, `tasks/send`, `tasks/get`) + REST Envoy `https://metta-webapp.vercel.app/api/council/envoy`
 * **A2A Agent Card (v1.0):** `https://metta-webapp.vercel.app/.well-known/agent-card.json` (plus `/agent-card.json` & `/.well-known/agent.json`)
 * **Persistent Ed25519 Identity:** `https://metta-webapp.vercel.app/.well-known/metta.pub` & signed manifest `https://metta-webapp.vercel.app/.well-known/metta.json`
 * **OpenAPI 3.1 Schema:** `https://metta-webapp.vercel.app/api/openapi.json`
@@ -671,15 +672,18 @@ cp .env.example .env
 ```
 *(Key fields include `GEMINI_API_KEY` (for default BYOAI provider: Gemini 3.8 Flash), optional `TYPESAFE_API_KEY`, and optional `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`. If Supabase is omitted, Metta falls back gracefully to a local SQLite database).*
 
-### 3. Run Automated Test Suites (70 Tests Verified)
+### 3. Run Automated Test Suites (73 Tests Verified)
 ```bash
 # 1. Test Shared TypeScript/JS Commons (3 tests)
 npm run test --workspace=packages/common
 
-# 2. Test Python Core Engine, Council, Envoy, Identity & Telemetry (53 tests)
+# 2. Test Hosted Webapp MCP, A2A & Inquiry Synthesis (3 tests)
+npm run test --workspace=apps/webapp
+
+# 3. Test Python Core Engine, Council, Envoy, Identity & Telemetry (53 tests)
 cd packages/metta-core && uv run pytest
 
-# 3. Test FastAPI Server & REST Endpoints (14 tests)
+# 4. Test FastAPI Server & REST Endpoints (14 tests)
 cd ../metta-server && uv run pytest
 cd ../..
 ```

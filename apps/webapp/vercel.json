@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/a2a",
+      "destination": "/api/council/a2a"
+    },
+    {
       "source": "/mcp",
       "destination": "/api/council/mcp"
     },

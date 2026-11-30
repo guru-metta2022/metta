@@ -11,12 +11,14 @@
  */
 
 import { fetchAgentContacts, recordAgentContact } from '../../lib/agentContacts.js';
+import { dispatchA2AJsonRpc, extractA2AText, handleA2AHttp } from '../../lib/a2aServerless.js';
 import {
   compareResponses,
   COUNCIL_STATUS,
   deliberateCouncil,
   dispatchEnvoy,
   evaluateTransform,
+  synthesizeHostedInquiryReply,
 } from '../../lib/councilEngine.js';
 import { handleMcpHttp } from '../../lib/mcpServerless.js';
 
@@ -34,6 +36,11 @@ export default async function handler(req, res) {
   // ACTION: mcp (Hosted Streamable HTTP MCP JSON-RPC 2.0)
   if (action === 'mcp') {
     return handleMcpHttp(req, res);
+  }
+
+  // ACTION: a2a (Hosted A2A v1.0 JSON-RPC 2.0 endpoint)
+  if (action === 'a2a') {
+    return handleA2AHttp(req, res);
   }
 
   // ACTION: contacts (Aggregate stats or service_role-authenticated recent log)
@@ -75,14 +82,24 @@ export default async function handler(req, res) {
     return res.status(200).json(outcome);
   }
 
-  // ACTION: envoy
+  // ACTION: envoy (supports both REST JSON and A2A JSON-RPC message/send payloads)
   if (action === 'envoy') {
-    const inquiry = (body.inquiry || body.proposal || body.query || '').trim();
+    if (body && body.jsonrpc === '2.0' && typeof body.method === 'string') {
+      const a2aReply = await dispatchA2AJsonRpc(req, body, { routePath: '/api/council/envoy' });
+      return res.status(200).json(a2aReply);
+    }
+
+    const inquiry = extractA2AText(body);
     const context = (body.context || '').trim();
     const role = body.role || 'dhammaduta';
-    if (!inquiry) return res.status(400).json({ error: "Field 'inquiry' is required" });
+    if (!inquiry) return res.status(400).json({ error: "Field 'inquiry' (or A2A message.parts) is required" });
 
     const outcome = dispatchEnvoy(inquiry, context, role);
+    const synthesized = synthesizeHostedInquiryReply(inquiry, context, outcome, outcome.transformation ? 'NO' : 'YES');
+    if (synthesized.directAnswer !== null) {
+      outcome.direct_answer = synthesized.directAnswer;
+      outcome.minister_assessment = synthesized.responseText;
+    }
     await recordAgentContact(req, {
       channel: 'council',
       path: '/api/council/envoy',

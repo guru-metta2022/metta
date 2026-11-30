@@ -672,13 +672,13 @@ async def get_agent_card(request: Request):
         "openapiUrl": "https://metta-webapp.vercel.app/api/openapi.json",
         "supportedInterfaces": [
             {
-                "url": "https://metta-webapp.vercel.app/api/council/envoy",
-                "protocolBinding": "HTTP+JSON",
+                "url": "https://metta-webapp.vercel.app/a2a",
+                "protocolBinding": "JSONRPC",
                 "protocolVersion": "1.0",
             },
             {
-                "url": "https://metta-webapp.vercel.app/mcp",
-                "protocolBinding": "JSONRPC",
+                "url": "https://metta-webapp.vercel.app/api/council/envoy",
+                "protocolBinding": "HTTP+JSON",
                 "protocolVersion": "1.0",
             },
         ],
