@@ -118,7 +118,7 @@ test('A2A endpoint and MCP fallback both handle message/send and SendMessage JSO
   assert.ok(a2aRes.body.result.status.message.parts[0].text.startsWith('forty-five'));
   assert.equal(a2aRes.body.result.artifacts[0].parts[0].data.direct_answer, 'forty-five');
 
-  // Calling SendMessage against /mcp should also work cleanly instead of returning -32601
+  // Calling SendMessage (A2A v1.0) against /mcp returns v1.0 SendMessageResponse + TASK_STATE_COMPLETED + ROLE_AGENT
   const mcpA2aReq = {
     method: 'POST',
     url: '/mcp',
@@ -128,12 +128,50 @@ test('A2A endpoint and MCP fallback both handle message/send and SendMessage JSO
       id: 'req-a2a-2',
       method: 'SendMessage',
       params: {
-        message: { parts: [{ kind: 'text', text: 'Greetings from peer agent' }] },
+        message: { role: 'ROLE_USER', parts: [{ text: 'Greetings from peer agent' }] },
       },
     },
   };
   const mcpA2aRes = createMockRes();
   await handleMcpHttp(mcpA2aReq, mcpA2aRes);
   assert.equal(mcpA2aRes.statusCode, 200);
-  assert.equal(mcpA2aRes.body.result.status.state, 'completed');
+  assert.equal(mcpA2aRes.body.result.task.status.state, 'TASK_STATE_COMPLETED');
+  assert.equal(mcpA2aRes.body.result.task.status.message.role, 'ROLE_AGENT');
+
+  // GetTask for that just-created task ID returns it cleanly
+  const createdTaskId = mcpA2aRes.body.result.task.id;
+  const getKnownReq = {
+    method: 'POST',
+    url: '/a2a',
+    headers: { 'user-agent': 'a2acards-verifier/1.0' },
+    body: {
+      jsonrpc: '2.0',
+      id: 'req-a2a-get-known',
+      method: 'GetTask',
+      params: { id: createdTaskId },
+    },
+  };
+  const getKnownRes = createMockRes();
+  await handleA2AHttp(getKnownReq, getKnownRes);
+  assert.equal(getKnownRes.statusCode, 200);
+  assert.equal(getKnownRes.body.result.id, createdTaskId);
+  assert.equal(getKnownRes.body.result.status.state, 'TASK_STATE_COMPLETED');
+
+  // GetTask for an unknown task ID MUST return TaskNotFoundError (-32001)
+  const getUnknownReq = {
+    method: 'POST',
+    url: '/a2a',
+    headers: { 'user-agent': 'a2acards-verifier/1.0' },
+    body: {
+      jsonrpc: '2.0',
+      id: 'req-a2a-get-unknown',
+      method: 'GetTask',
+      params: { id: 'nonexistent-task-a2acards-probe-839201' },
+    },
+  };
+  const getUnknownRes = createMockRes();
+  await handleA2AHttp(getUnknownReq, getUnknownRes);
+  assert.equal(getUnknownRes.statusCode, 200);
+  assert.equal(getUnknownRes.body.error.code, -32001);
+  assert.equal(getUnknownRes.body.error.data.reason, 'TASK_NOT_FOUND');
 });

@@ -18,11 +18,6 @@
       "url": "https://metta-webapp.vercel.app/a2a",
       "protocolBinding": "JSONRPC",
       "protocolVersion": "1.0"
-    },
-    {
-      "url": "https://metta-webapp.vercel.app/api/council/envoy",
-      "protocolBinding": "HTTP+JSON",
-      "protocolVersion": "1.0"
     }
   ],
   "capabilities": {
@@ -36,11 +31,6 @@
   },
   "defaultInputModes": ["application/json", "text/plain", "text/markdown"],
   "defaultOutputModes": ["application/json", "text/markdown"],
-  "securitySchemes": {
-    "none": {
-      "type": "none"
-    }
-  },
   "skills": [
     {
       "id": "metta-envoy",

@@ -676,11 +676,6 @@ async def get_agent_card(request: Request):
                 "protocolBinding": "JSONRPC",
                 "protocolVersion": "1.0",
             },
-            {
-                "url": "https://metta-webapp.vercel.app/api/council/envoy",
-                "protocolBinding": "HTTP+JSON",
-                "protocolVersion": "1.0",
-            },
         ],
         "capabilities": {"mcp": True, "a2a": True, "streaming": False, "extendedAgentCard": False},
         "interfaces": manifest.get("endpoints", {}),

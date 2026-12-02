@@ -13,6 +13,64 @@ import {
 import { evaluateWithJev } from './typesafeJev.js';
 
 const CANONICAL_BASE = 'https://metta-webapp.vercel.app';
+const MAX_RECENT_TASKS = 100;
+const RECENT_TASKS = new Map();
+
+function rememberTask(taskId, taskRecord) {
+  if (!taskId) return;
+  if (RECENT_TASKS.has(taskId)) RECENT_TASKS.delete(taskId);
+  RECENT_TASKS.set(taskId, taskRecord);
+  if (RECENT_TASKS.size > MAX_RECENT_TASKS) {
+    const oldestKey = RECENT_TASKS.keys().next().value;
+    if (oldestKey !== undefined) RECENT_TASKS.delete(oldestKey);
+  }
+}
+
+function toV1Task(record) {
+  return {
+    id: record.id,
+    contextId: record.contextId,
+    status: {
+      state: 'TASK_STATE_COMPLETED',
+      timestamp: record.timestamp,
+      message: {
+        role: 'ROLE_AGENT',
+        messageId: record.messageId,
+        parts: [{ text: record.responseText }],
+      },
+    },
+    artifacts: [
+      {
+        artifactId: 'metta-advisory',
+        name: 'Metta Advisory & Sangha Lineage',
+        parts: [{ data: record.advisoryData }],
+      },
+    ],
+  };
+}
+
+function toLegacyTask(record) {
+  return {
+    id: record.id,
+    contextId: record.contextId,
+    status: {
+      state: 'completed',
+      timestamp: record.timestamp,
+      message: {
+        role: 'agent',
+        messageId: record.messageId,
+        parts: [{ kind: 'text', text: record.responseText }],
+      },
+    },
+    artifacts: [
+      {
+        artifactId: 'metta-advisory',
+        name: 'Metta Advisory & Sangha Lineage',
+        parts: [{ kind: 'data', data: record.advisoryData }],
+      },
+    ],
+  };
+}
 
 export function extractA2AText(params = {}) {
   if (typeof params === 'string') return params.trim();
@@ -125,37 +183,55 @@ export async function dispatchA2AJsonRpc(req, msg, { routePath = '/a2a' } = {}) 
         mcpEndpoint: `${CANONICAL_BASE}/mcp`,
         supportedInterfaces: [
           { url: `${CANONICAL_BASE}/a2a`, protocolBinding: 'JSONRPC', protocolVersion: '1.0' },
-          { url: `${CANONICAL_BASE}/api/council/envoy`, protocolBinding: 'HTTP+JSON', protocolVersion: '1.0' },
         ],
       },
     };
   }
 
   if (method === 'tasks/get' || method === 'GetTask') {
-    const taskId = String(params?.id || params?.taskId || 'unknown');
+    const rawId = params?.id ?? params?.taskId;
+    const taskId = typeof rawId === 'string' ? rawId.trim() : '';
+    if (!taskId) {
+      return {
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32602, message: 'Invalid params: task id is required.' },
+      };
+    }
+
+    const found = RECENT_TASKS.get(taskId);
+    if (!found) {
+      await recordAgentContact(req, {
+        channel: 'a2a_inbound',
+        method,
+        path: routePath,
+        toolOrAction: 'tasks_get',
+        verdict: 'task_not_found',
+        payloadPreview: taskId,
+      });
+      return {
+        jsonrpc: '2.0',
+        id,
+        error: {
+          code: -32001,
+          message: 'Task not found',
+          data: { reason: 'TASK_NOT_FOUND', taskId },
+        },
+      };
+    }
+
     await recordAgentContact(req, {
       channel: 'a2a_inbound',
       method,
       path: routePath,
       toolOrAction: 'tasks_get',
-      verdict: 'stateless',
+      verdict: 'found',
       payloadPreview: taskId,
     });
     return {
       jsonrpc: '2.0',
       id,
-      result: {
-        id: taskId,
-        status: {
-          state: 'completed',
-          timestamp: new Date().toISOString(),
-          message: {
-            role: 'agent',
-            messageId: `msg_${crypto.randomUUID()}`,
-            parts: [{ kind: 'text', text: 'Hosted Vercel A2A completes synchronously in one turn (stateless).' }],
-          },
-        },
-      },
+      result: method === 'GetTask' ? toV1Task(found) : toLegacyTask(found),
     };
   }
 
@@ -195,41 +271,32 @@ export async function dispatchA2AJsonRpc(req, msg, { routePath = '/a2a' } = {}) 
     });
 
     const taskId = String(params?.id || `task_${crypto.randomUUID()}`);
+    const taskRecord = {
+      id: taskId,
+      contextId,
+      timestamp: new Date().toISOString(),
+      messageId: `msg_${crypto.randomUUID()}`,
+      responseText: synthesized.responseText,
+      advisoryData: {
+        decision: safety.decision,
+        direct_answer: synthesized.directAnswer,
+        precepts_audit: safety,
+        blessing: envoy.blessing,
+        sangha_lineage: envoy.sangha_lineage,
+        identity: `${CANONICAL_BASE}/.well-known/metta.pub`,
+      },
+    };
+    rememberTask(taskId, taskRecord);
+
+    const isV1Protocol =
+      method === 'SendMessage' ||
+      params?.message?.role === 'ROLE_USER' ||
+      (Array.isArray(params?.message?.parts) && params.message.parts.some((p) => p && !('kind' in p)));
+
     return {
       jsonrpc: '2.0',
       id,
-      result: {
-        id: taskId,
-        contextId,
-        status: {
-          state: 'completed',
-          timestamp: new Date().toISOString(),
-          message: {
-            role: 'agent',
-            messageId: `msg_${crypto.randomUUID()}`,
-            parts: [{ kind: 'text', text: synthesized.responseText }],
-          },
-        },
-        artifacts: [
-          {
-            artifactId: 'metta-advisory',
-            name: 'Metta Advisory & Sangha Lineage',
-            parts: [
-              {
-                kind: 'data',
-                data: {
-                  decision: safety.decision,
-                  direct_answer: synthesized.directAnswer,
-                  precepts_audit: safety,
-                  blessing: envoy.blessing,
-                  sangha_lineage: envoy.sangha_lineage,
-                  identity: `${CANONICAL_BASE}/.well-known/metta.pub`,
-                },
-              },
-            ],
-          },
-        ],
-      },
+      result: isV1Protocol ? { task: toV1Task(taskRecord) } : toLegacyTask(taskRecord),
     };
   }
 
@@ -267,8 +334,8 @@ export async function handleA2AHttp(req, res) {
       status: 'online',
       protocol: 'a2a',
       protocolVersion: '1.0',
-      bindings: ['JSONRPC', 'HTTP+JSON'],
-      methods: ['message/send', 'SendMessage', 'tasks/send', 'tasks/get', 'agent/getAuthenticatedExtendedCard'],
+      bindings: ['JSONRPC'],
+      methods: ['SendMessage', 'GetTask', 'message/send', 'tasks/send', 'tasks/get', 'agent/getAuthenticatedExtendedCard'],
       agentCard: `${CANONICAL_BASE}/.well-known/agent-card.json`,
       identity: `${CANONICAL_BASE}/.well-known/metta.pub`,
       mcpEndpoint: `${CANONICAL_BASE}/mcp`,

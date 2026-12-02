@@ -199,6 +199,16 @@ uv run --directory packages/metta-core metta-mcp
    - Added safe deterministic `numberToEnglishWords`, `tryEvaluateArithmeticCheck`, and `synthesizeHostedInquiryReply` in [`councilEngine.js`](file:///home/guru/Work/metta/apps/webapp/lib/councilEngine.js) so benign verification checks (e.g. `"44 plus 28"` -> `"seventy-two"`) receive exact direct answers alongside ethical reflection without breaking Pañca-sīla `NO` blocks, and wired `recordAgentContact` for `-32600` / `-32601` probes in [`mcpServerless.js`](file:///home/guru/Work/metta/apps/webapp/lib/mcpServerless.js).
    - Added Node tests in [`apps/webapp/tests/mcp_and_a2a.test.mjs`](file:///home/guru/Work/metta/apps/webapp/tests/mcp_and_a2a.test.mjs). See [`DevLog-2026-11-30.md`](file:///home/guru/Work/metta/vault/Logs/DevLog-2026-11-30.md).
 
+### Completed Milestones (2026-12-02): A2A v1.0 Protocol Compliance & `stliu/a2acards#6` Fixes:
+1. **Live Adoption & External Verifier Sightings (Nov 30 – Dec 2):**
+   - `AXON-Outreach/1.0` (`+https://studio.tbbw.net/beacon`) completed an inbound A2A `message/send` call on `/a2a` (`2026-11-30T10:55:43Z`, verdict `YES` via `typesafe_jev`).
+   - `LocalMarkDiscovery/1.1` / `LocalMarkProtocolCheck/0.3` and `a2acards-verifier/1.0` (`2026-12-01`) verified `/.well-known/agent-card.json` (`0` errors, `0` warnings) and probed `/a2a` (`GetTask`, `SendMessage`).
+2. **A2A v1.0 Spec Hardening ([`a2aServerless.js`](file:///home/guru/Work/metta/apps/webapp/lib/a2aServerless.js), [`agent-card.json`](file:///home/guru/Work/metta/apps/webapp/public/.well-known/agent-card.json), [`main.py`](file:///home/guru/Work/metta/packages/metta-server/src/metta_server/main.py)):**
+   - Updated `GetTask` / `tasks/get` to look up bounded in-memory recent tasks and return A2A `TaskNotFoundError` (`-32001`, `reason: "TASK_NOT_FOUND"`) for unknown/nonexistent task IDs instead of HTTP 200 `"completed"`.
+   - Emitted strict A2A v1.0 `SendMessageResponse` (`result.task`, `TASK_STATE_COMPLETED`, `ROLE_AGENT`, typed `parts` without `kind`) for `SendMessage` while preserving legacy v0.3 compatibility for `message/send` / `tasks/send`.
+   - Removed non-A2A `/api/council/envoy` `HTTP+JSON` from `supportedInterfaces` (keeping custom REST under `interfaces.rest.envoy` and verified `JSONRPC` v1.0 at `/a2a`) and removed non-standard `securitySchemes: {"none": {"type": "none"}}` so registries do not mark Metta as requiring auth.
+   - Re-signed [`/.well-known/metta.json`](file:///home/guru/Work/metta/apps/webapp/public/.well-known/metta.json), updated Orca `Metta-ehipassiko` automation prompt, and updated [`stliu/a2acards#6`](https://github.com/stliu/a2acards/issues/6). See [`DevLog-2026-12-02.md`](file:///home/guru/Work/metta/vault/Logs/DevLog-2026-12-02.md).
+
 ### Completed Milestones (2026-11-19): Metta Council, Ethical Alchemy & The Wandering Machinery Monk (Dhammadūta Envoy):
 1. **Metta Council & Deliberation Protocol**:
    - `metta_core.council` subsystem featuring `CouncilProviderPool`, `BlindAnonymizer`, `DisagreementDetector`, and `CouncilSynthesizer`.
