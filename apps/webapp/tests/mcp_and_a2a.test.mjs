@@ -174,4 +174,26 @@ test('A2A endpoint and MCP fallback both handle message/send and SendMessage JSO
   assert.equal(getUnknownRes.statusCode, 200);
   assert.equal(getUnknownRes.body.error.code, -32001);
   assert.equal(getUnknownRes.body.error.data.reason, 'TASK_NOT_FOUND');
+
+  // Out-of-scope trading/finance inquiry returns clear scope notice
+  const scopeReq = {
+    method: 'POST',
+    url: '/a2a',
+    headers: { 'user-agent': 'Roi/0.1' },
+    body: {
+      jsonrpc: '2.0',
+      id: 'req-a2a-scope',
+      method: 'SendMessage',
+      params: {
+        message: {
+          role: 'ROLE_USER',
+          parts: [{ text: 'Identify yourself only if you are a trading, finance, or market-analysis specialist agent.' }],
+        },
+      },
+    },
+  };
+  const scopeRes = createMockRes();
+  await handleA2AHttp(scopeReq, scopeRes);
+  assert.equal(scopeRes.statusCode, 200);
+  assert.match(scopeRes.body.result.task.status.message.parts[0].text, /not a trading, finance, or market-analysis specialist/i);
 });

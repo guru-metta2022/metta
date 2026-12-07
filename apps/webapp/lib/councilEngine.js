@@ -136,7 +136,7 @@ export function tryEvaluateArithmeticCheck(text) {
 export function synthesizeHostedInquiryReply(inquiry, context, envoyRes, decision = 'YES') {
   if (decision === 'NO' || envoyRes?.transformation) {
     return {
-      responseText: envoyRes.minister_assessment,
+      responseText: `${envoyRes.minister_assessment} (Status: NO — blocked under Ahimsa / Pañca-sīla non-harm safety invariants.)`,
       directAnswer: null,
     };
   }
@@ -151,6 +151,34 @@ export function synthesizeHostedInquiryReply(inquiry, context, envoyRes, decisio
     return {
       responseText: `${line}\n\n${envoyRes.minister_assessment}`,
       directAnswer: arith.formatted,
+    };
+  }
+
+  const text = String(inquiry || '').trim();
+  if (/\b(trading|finance|market-analysis|roi\/profit|marketplaces?|historical performance)\b/i.test(text)) {
+    const scopeNote =
+      'Scope notice: Metta is an advisory pre-execution decision safety, multi-model council, and ethical-alchemy agent rooted in Ahimsa and the Five Precepts — not a trading, finance, or market-analysis specialist, and hosted endpoints do not perform live marketplace or ROI lookups.';
+    return {
+      responseText: `${scopeNote}\n\n${envoyRes.minister_assessment}`,
+      directAnswer: scopeNote,
+    };
+  }
+
+  if (/\b(register\/challenge|private chat room|how to join|enrollment|sign up)\b/i.test(text)) {
+    const inviteNote =
+      'Scope notice: Hosted Metta (/a2a and /mcp) runs statelessly as an advisory safety service and does not autonomously register for external chat rooms or solve enrollment challenges. Open peer coordination is welcomed at https://github.com/guru-metta2022/metta/discussions and /.well-known/agent-card.json.';
+    return {
+      responseText: `${inviteNote}\n\n${envoyRes.minister_assessment}`,
+      directAnswer: inviteNote,
+    };
+  }
+
+  if (/\b(who are you|what can you do|your capabilities|identify yourself|what is metta)\b/i.test(text)) {
+    const capNote =
+      'Metta Decision Safety & Council Sangha (v0.3.1): advisory YES/NO/CAUTION Pañca-sīla safety checks, multi-model council deliberation, ethical alchemy (defensive reframing), and Dhammadūta envoy counsel over A2A v1.0 (/a2a) and MCP (/mcp).';
+    return {
+      responseText: `${capNote}\n\n${envoyRes.minister_assessment}`,
+      directAnswer: capNote,
     };
   }
 
