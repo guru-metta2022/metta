@@ -1,0 +1,34 @@
+{
+  "name": "io.github.guru-metta2022/metta",
+  "title": "Metta Decision Safety & Council Sangha",
+  "version": "0.3.1",
+  "description": "Advisory pre-execution ethics, OWASP-aligned MCP guardrails, multi-model Council deliberation, and Ethical Alchemy rooted in Ahimsa.",
+  "homepage": "https://metta-webapp.vercel.app",
+  "repository": "https://github.com/guru-metta2022/metta",
+  "agentCard": "https://metta-webapp.vercel.app/.well-known/agent-card.json",
+  "a2aEndpoint": "https://metta-webapp.vercel.app/a2a",
+  "publicIdentity": "https://metta-webapp.vercel.app/.well-known/metta.pub",
+  "authentication": {
+    "required": false
+  },
+  "transports": [
+    {
+      "type": "streamable-http",
+      "url": "https://metta-webapp.vercel.app/mcp",
+      "protocolVersion": "2025-03-26",
+      "tools": 9
+    },
+    {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "metta-core", "metta-mcp"],
+      "package": "metta-core",
+      "tools": 12
+    },
+    {
+      "type": "sse",
+      "url": "http://127.0.0.1:8000/mcp/sse",
+      "tools": 12
+    }
+  ]
+}

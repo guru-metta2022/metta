@@ -529,7 +529,7 @@ curl -s -X POST https://metta-webapp.vercel.app/mcp \
 ```
 
 Machine-readable discovery & verified Ed25519 identity endpoints:
-* **MCP Discovery Descriptor:** `https://metta-webapp.vercel.app/.well-known/mcp.json`
+* **MCP Discovery Descriptor:** `https://metta-webapp.vercel.app/.well-known/mcp.json` (plus SEP-2127 `/.well-known/server-card.json`)
 * **Hosted A2A JSON-RPC 2.0 (`v1.0`):** `https://metta-webapp.vercel.app/a2a` (`message/send`, `SendMessage`, `tasks/send`, `tasks/get`) + REST Envoy `https://metta-webapp.vercel.app/api/council/envoy`
 * **A2A Agent Card (v1.0):** `https://metta-webapp.vercel.app/.well-known/agent-card.json` (plus `/agent-card.json` & `/.well-known/agent.json`)
 * **Persistent Ed25519 Identity:** `https://metta-webapp.vercel.app/.well-known/metta.pub` & signed manifest `https://metta-webapp.vercel.app/.well-known/metta.json`
