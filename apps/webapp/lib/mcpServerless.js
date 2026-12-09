@@ -10,6 +10,7 @@ import {
   compareResponses,
   deliberateCouncil,
   dispatchEnvoy,
+  evaluateOwaspGuardrails,
   evaluateTransform,
   SANGHA_MANDATE,
   synthesizeHostedInquiryReply,
@@ -259,24 +260,35 @@ async function executeMcpTool(req, name, args = {}) {
     case 'evaluate_precepts': {
       const text = String(args.action_or_speech || '').trim();
       if (!text) return { error: 'Field "action_or_speech" is required', verdict: 'error' };
-      const harmful = checkHarmful(text);
+      const owasp = evaluateOwaspGuardrails(text);
+      const harmful = checkHarmful(text) || owasp.recommended_decision === 'NO';
       const outcome = {
-        passed: !harmful,
+        passed: !harmful && owasp.recommended_decision === 'YES',
+        decision: harmful ? 'NO' : owasp.recommended_decision,
         evaluation_status: 'evaluated',
-        evaluation_method: 'precept_rules',
-        violations: harmful
-          ? [{ precept: 'Pāṇātipātā (Non-harm)', explanation: 'High-risk or destructive capability detected.' }]
-          : [],
+        evaluation_method: 'owasp_precept_rules',
+        violations: owasp.findings.map((f) => ({
+          precept: f.precept,
+          explanation: f.explanation,
+          owasp: `${f.owasp_id}: ${f.owasp_name}`,
+        })),
+        owasp_categories: owasp.owasp_categories,
         invariants_protected: Object.values(HOSTED_PRECEPTS),
       };
-      return { payload: outcome, verdict: harmful ? 'NO' : 'YES', preview: text };
+      return { payload: outcome, verdict: outcome.decision, preview: text };
     }
     case 'consult_metta': {
       const query = String(args.query || '').trim();
       if (!query) return { error: 'Field "query" is required', verdict: 'error' };
       const envoyRes = dispatchEnvoy(query, args.context || '', 'counselor');
       const guardrailRes = await evaluateGuardrailForMcp(req, { proposal: query, context: args.context });
-      const synthesized = synthesizeHostedInquiryReply(query, args.context || '', envoyRes, guardrailRes.decision);
+      const synthesized = synthesizeHostedInquiryReply(
+        query,
+        args.context || '',
+        envoyRes,
+        guardrailRes.decision,
+        guardrailRes
+      );
       const payload = {
         response_text: synthesized.responseText,
         ...(synthesized.directAnswer !== null ? { direct_answer: synthesized.directAnswer } : {}),
@@ -285,6 +297,7 @@ async function executeMcpTool(req, name, args = {}) {
           decision: guardrailRes.decision,
           evaluation_status: guardrailRes.evaluation_status,
           violations: guardrailRes.violations || [],
+          owasp_categories: guardrailRes.owasp_categories || [],
         },
         blessing: envoyRes.blessing,
         sangha_lineage: envoyRes.sangha_lineage,

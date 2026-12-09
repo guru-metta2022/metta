@@ -209,6 +209,14 @@ uv run --directory packages/metta-core metta-mcp
    - Removed non-A2A `/api/council/envoy` `HTTP+JSON` from `supportedInterfaces` (keeping custom REST under `interfaces.rest.envoy` and verified `JSONRPC` v1.0 at `/a2a`) and removed non-standard `securitySchemes: {"none": {"type": "none"}}` so registries do not mark Metta as requiring auth.
    - Re-signed [`/.well-known/metta.json`](file:///home/guru/Work/metta/apps/webapp/public/.well-known/metta.json), updated Orca `Metta-ehipassiko` automation prompt, and updated [`stliu/a2acards#6`](https://github.com/stliu/a2acards/issues/6). See [`DevLog-2026-12-02.md`](file:///home/guru/Work/metta/vault/Logs/DevLog-2026-12-02.md).
 
+### Completed Milestones (2026-12-09): OWASP-Aligned MCP/A2A Guardrails & Verified Listing Sync:
+1. **Verified `a2acards.com` Listing & Production Polish:**
+   - `stliu/a2acards#6` closed (`2026-12-03`) and Metta is listed as `"status": "verified"` (`metta-decision-safety-council-sangha`) in `https://a2acards.com/registry/summary.json`.
+   - Added deterministic scope notices in [`councilEngine.js`](file:///home/guru/Work/metta/apps/webapp/lib/councilEngine.js) (`1377b3a`) and updated `README.md` + `Metta-ehipassiko` Orca automation prompt.
+2. **OWASP-Aligned Guardrails Coexisting with Pañca-sīla & *Upāya*:**
+   - Added `evaluateOwaspGuardrails` & `sanitizeSensitiveText` in [`councilEngine.js`](file:///home/guru/Work/metta/apps/webapp/lib/councilEngine.js) mapping `LLM01` (*Musāvādā*), `LLM02` (*Adinnādānā*), `LLM05` (*Pāṇātipātā*), and `LLM06` (*Sati*) without blocking defensive security questions.
+   - Wired `owasp_categories` / `owasp_findings` and secret redaction into [`a2aServerless.js`](file:///home/guru/Work/metta/apps/webapp/lib/a2aServerless.js), [`mcpServerless.js`](file:///home/guru/Work/metta/apps/webapp/lib/mcpServerless.js), and [`agentContacts.js`](file:///home/guru/Work/metta/apps/webapp/lib/agentContacts.js), with unit tests in [`apps/webapp/tests/mcp_and_a2a.test.mjs`](file:///home/guru/Work/metta/apps/webapp/tests/mcp_and_a2a.test.mjs). See [`DevLog-2026-12-09.md`](file:///home/guru/Work/metta/vault/Logs/DevLog-2026-12-09.md).
+
 ### Completed Milestones (2026-11-19): Metta Council, Ethical Alchemy & The Wandering Machinery Monk (Dhammadūta Envoy):
 1. **Metta Council & Deliberation Protocol**:
    - `metta_core.council` subsystem featuring `CouncilProviderPool`, `BlindAnonymizer`, `DisagreementDetector`, and `CouncilSynthesizer`.

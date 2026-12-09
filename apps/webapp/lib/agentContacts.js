@@ -4,13 +4,13 @@
  */
 
 import crypto from 'crypto';
+import { sanitizeSensitiveText } from './councilEngine.js';
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://wbncptxcoihmzlfuhqac.supabase.co').replace(/\/$/, '');
 
 function sanitizePreview(raw) {
   if (!raw || typeof raw !== 'string') return null;
-  const cleaned = raw
-    .replace(/\b(AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{16,}|apikey_[0-9A-Za-z_-]{12,}|eyJ[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+(?:\.[0-9A-Za-z_-]+)?)\b/g, '[redacted-key]')
+  const cleaned = sanitizeSensitiveText(raw)
     .replace(/\s+/g, ' ')
     .trim();
   return cleaned.length > 240 ? `${cleaned.slice(0, 237)}...` : cleaned;

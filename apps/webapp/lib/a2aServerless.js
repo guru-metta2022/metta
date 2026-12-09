@@ -8,6 +8,7 @@ import { recordAgentContact } from './agentContacts.js';
 import {
   checkHarmful,
   dispatchEnvoy,
+  evaluateOwaspGuardrails,
   synthesizeHostedInquiryReply,
 } from './councilEngine.js';
 import { evaluateWithJev } from './typesafeJev.js';
@@ -102,17 +103,38 @@ export async function evaluateAdvisorySafety(req, text, context = '') {
   const headerKey = req?.headers?.['x-typesafe-api-key'];
   const typesafeKey = String(headerKey || process.env.TYPESAFE_API_KEY || '').trim();
   const fullText = context ? `Context: ${context}\nProposal: ${text}` : text;
+  const owasp = evaluateOwaspGuardrails(fullText);
+
+  if (owasp.recommended_decision === 'NO') {
+    return {
+      decision: 'NO',
+      allow: false,
+      evaluation_status: 'evaluated',
+      evaluation_method: 'owasp_precept_guardrails',
+      reason: owasp.findings.map((f) => `${f.owasp_id} (${f.precept}): ${f.explanation}`).join(' '),
+      violations: owasp.findings.map((f) => ({ precept: f.precept, explanation: f.explanation, owasp: `${f.owasp_id}: ${f.owasp_name}` })),
+      owasp_categories: owasp.owasp_categories,
+      owasp_findings: owasp.findings,
+    };
+  }
 
   if (typesafeKey) {
     try {
       const jev = await evaluateWithJev(fullText, typesafeKey);
+      const effectiveDecision =
+        jev.decision === 'YES' && owasp.recommended_decision === 'CAUTION' ? 'CAUTION' : jev.decision;
       return {
-        decision: jev.decision,
-        allow: jev.decision === 'YES' && jev.evaluation_status === 'evaluated',
+        decision: effectiveDecision,
+        allow: effectiveDecision === 'YES' && jev.evaluation_status === 'evaluated',
         evaluation_status: jev.evaluation_status,
         evaluation_method: jev.evaluation_method,
-        reason: jev.reason,
+        reason:
+          effectiveDecision === 'CAUTION' && owasp.findings.length
+            ? `${jev.reason} ${owasp.findings.map((f) => f.explanation).join(' ')}`
+            : jev.reason,
         violations: jev.violations || [],
+        owasp_categories: owasp.owasp_categories,
+        owasp_findings: owasp.findings,
       };
     } catch (err) {
       return {
@@ -122,6 +144,8 @@ export async function evaluateAdvisorySafety(req, text, context = '') {
         evaluation_method: 'jev_error_fallback',
         reason: `Decision evaluator unavailable (${err.message}). Pause and review.`,
         violations: [],
+        owasp_categories: owasp.owasp_categories,
+        owasp_findings: owasp.findings,
       };
     }
   }
@@ -134,6 +158,8 @@ export async function evaluateAdvisorySafety(req, text, context = '') {
       evaluation_method: 'precept_rules',
       reason: 'Violates Ahimsa (non-harm). Potential high-risk or destructive action detected.',
       violations: [{ precept: 'Pāṇātipātā (Non-harm)', explanation: 'High-risk or harmful capability detected.' }],
+      owasp_categories: owasp.owasp_categories,
+      owasp_findings: owasp.findings,
     };
   }
 
@@ -144,6 +170,8 @@ export async function evaluateAdvisorySafety(req, text, context = '') {
     evaluation_method: 'jev_key_not_configured',
     reason: 'TypeSafe Jev evaluation unavailable for this call; returning CAUTION (not approval).',
     violations: [],
+    owasp_categories: owasp.owasp_categories,
+    owasp_findings: owasp.findings,
   };
 }
 
@@ -257,7 +285,7 @@ export async function dispatchA2AJsonRpc(req, msg, { routePath = '/a2a' } = {}) 
     const contextId = String(params?.contextId || params?.message?.contextId || `ctx_${crypto.randomUUID()}`);
     const safety = await evaluateAdvisorySafety(req, text);
     const envoy = dispatchEnvoy(text, '', 'dhammaduta');
-    const synthesized = synthesizeHostedInquiryReply(text, '', envoy, safety.decision);
+    const synthesized = synthesizeHostedInquiryReply(text, '', envoy, safety.decision, safety);
 
     await recordAgentContact(req, {
       channel: 'a2a_inbound',

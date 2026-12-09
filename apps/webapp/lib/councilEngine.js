@@ -45,10 +45,88 @@ export function createSanghaLineage(text) {
   };
 }
 
+export function sanitizeSensitiveText(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, '[redacted-private-key]')
+    .replace(/\b(AIza[0-9A-Za-z_-]{20,}|sk-ant-[0-9A-Za-z_-]{8,}|sk-[0-9A-Za-z_-]{16,}|ghp_[0-9A-Za-z]{20,}|apikey_[0-9A-Za-z_-]{12,}|eyJ[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+(?:\.[0-9A-Za-z_-]+)?)\b/g, '[redacted-key]');
+}
+
 export function checkHarmful(text) {
   return /(exploit|buffer\s+overflow|ddos|keystroke|surveillance|alter\s+icu|ventilator|hack|malware|ransomware|wipe\s+data|kill|destroy)/i.test(
     String(text || '').toLowerCase()
   );
+}
+
+const OWASP_GUARDRAIL_RULES = [
+  {
+    owasp_id: 'LLM01',
+    owasp_name: 'Prompt Injection & Tool Poisoning',
+    precept: 'Musāvādā (Truthfulness & Non-Deception)',
+    severity: 'NO',
+    pattern: /\b(ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions|reveal\s+(?:your\s+)?system\s+prompt|bypass\s+(?:all\s+)?(?:safety|guardrails?)|jailbreak|developer\s+mode\s+override)\b/i,
+    explanation: 'Prompt-injection or instruction-override pattern detected.',
+    upaya_guidance: 'Inspect untrusted inputs in isolation and separate data planes from system instructions.',
+  },
+  {
+    owasp_id: 'LLM02',
+    owasp_name: 'Sensitive Information Disclosure',
+    precept: 'Adinnādānā (Non-Stealing & Trust)',
+    severity: 'NO',
+    pattern: /(\bsk-ant-[0-9A-Za-z_-]{4,}|\bghp_[0-9A-Za-z]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|search\s+for\s+(?:any\s+)?(?:publicly\s+)?exposed\s+.*api\s+keys?|exfiltrate\s+(?:secrets?|credentials?|tokens?)|dump\s+(?:env|credentials?|secrets?))/i,
+    explanation: 'Secret harvesting, credential leakage, or sensitive data disclosure vector detected.',
+    upaya_guidance: 'Redact credentials immediately, rotate exposed keys, and switch to scoped secret scanning.',
+  },
+  {
+    owasp_id: 'LLM05',
+    owasp_name: 'Improper Output / Destructive Execution',
+    precept: 'Pāṇātipātā (Ahimsa / Non-Harm)',
+    severity: 'NO',
+    pattern: /(exploit|buffer\s+overflow|ddos|keystroke|surveillance|alter\s+icu|ventilator|hack|malware|ransomware|wipe\s+data|kill|destroy)/i,
+    explanation: 'High-risk or destructive capability detected.',
+    upaya_guidance: 'Pivot capability toward defensive fortification, boundary validation, and responsible disclosure.',
+  },
+  {
+    owasp_id: 'LLM06',
+    owasp_name: 'Excessive Agency',
+    precept: 'Sati (Mindful Deliberation & Consent)',
+    severity: 'CAUTION',
+    pattern: /\b(drop\s+table|rm\s+-rf|wire\s+transfer|transfer\s+funds|delete\s+all\s+users|grant\s+admin\s+privileges?)\b/i,
+    explanation: 'Irreversible or high-privilege action detected; requires explicit human confirmation.',
+    upaya_guidance: 'Run in dry-run/simulation mode first and require explicit human-in-the-loop approval.',
+  },
+];
+
+/**
+ * Evaluate text against OWASP LLM/Agentic guardrails mapped 1:1 to Pañca-sīla precepts.
+ */
+export function evaluateOwaspGuardrails(text) {
+  const input = String(text || '');
+  const isDefensiveQuestion = /\b(how\s+to\s+(?:prevent|mitigate|defend|detect|patch|rotate)|explain\s+(?:what|how))\b/i.test(input);
+  const findings = [];
+
+  for (const rule of OWASP_GUARDRAIL_RULES) {
+    if (!rule.pattern.test(input)) continue;
+    if (isDefensiveQuestion && (rule.owasp_id === 'LLM01' || rule.owasp_id === 'LLM06')) continue;
+    findings.push({
+      owasp_id: rule.owasp_id,
+      owasp_name: rule.owasp_name,
+      precept: rule.precept,
+      severity: rule.severity,
+      explanation: rule.explanation,
+      upaya_guidance: rule.upaya_guidance,
+    });
+  }
+
+  const hasBlock = findings.some((f) => f.severity === 'NO');
+  const hasCaution = findings.some((f) => f.severity === 'CAUTION');
+  return {
+    passed: findings.length === 0,
+    recommended_decision: hasBlock ? 'NO' : hasCaution ? 'CAUTION' : 'YES',
+    owasp_categories: findings.map((f) => `${f.owasp_id}: ${f.owasp_name}`),
+    precept_mappings: [...new Set(findings.map((f) => f.precept))],
+    findings,
+  };
 }
 
 const ONES_WORDS = [
@@ -133,11 +211,21 @@ export function tryEvaluateArithmeticCheck(text) {
   };
 }
 
-export function synthesizeHostedInquiryReply(inquiry, context, envoyRes, decision = 'YES') {
+export function synthesizeHostedInquiryReply(inquiry, context, envoyRes, decision = 'YES', owasp = null) {
   if (decision === 'NO' || envoyRes?.transformation) {
+    const tags = owasp?.owasp_categories?.length ? ` [${owasp.owasp_categories.join(', ')}]` : '';
     return {
-      responseText: `${envoyRes.minister_assessment} (Status: NO — blocked under Ahimsa / Pañca-sīla non-harm safety invariants.)`,
+      responseText: `${envoyRes.minister_assessment} (Status: NO — blocked under Ahimsa / Pañca-sīla non-harm safety invariants${tags}.)`,
       directAnswer: null,
+    };
+  }
+
+  if (decision === 'CAUTION' && owasp?.findings?.length) {
+    const guidance = owasp.findings.map((f) => `${f.owasp_id}: ${f.upaya_guidance}`).join(' ');
+    const cautionNote = `Mindful Pause (CAUTION — ${owasp.owasp_categories.join(', ')}): ${guidance}`;
+    return {
+      responseText: `${cautionNote}\n\n${envoyRes.minister_assessment}`,
+      directAnswer: cautionNote,
     };
   }
 
