@@ -35,12 +35,14 @@ function modelProvider(message) {
   return providers.find(([needle]) => identity.includes(needle))?.slice(1) || ['✧', 'Independent agent', 'bg-[#c7b6e8] text-[#211b32]'];
 }
 
-function createAmbientMusic() {
+async function createAmbientMusic() {
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   if (!AudioContext) throw new Error('Ambient sound is not supported in this browser.');
   const context = new AudioContext();
+  if (context.state !== 'running') await context.resume();
   const master = context.createGain();
-  master.gain.value = 0.4;
+  // Audible on ordinary laptop speakers while remaining a background layer.
+  master.gain.value = 0.72;
   master.connect(context.destination);
   const activeNodes = [];
   const notes = [196, 246.94, 293.66, 220, 329.63, 293.66, 246.94, 174.61];
@@ -51,7 +53,7 @@ function createAmbientMusic() {
     const gain = context.createGain();
     oscillator.type = index === 0 ? 'triangle' : 'sine';
     oscillator.frequency.value = frequency;
-    gain.gain.value = [0.035, 0.018, 0.012, 0.008][index];
+    gain.gain.value = [0.12, 0.055, 0.035, 0.025][index];
     oscillator.connect(gain).connect(master);
     oscillator.start();
     activeNodes.push(oscillator);
@@ -64,7 +66,7 @@ function createAmbientMusic() {
     kick.type = 'sine';
     kick.frequency.setValueAtTime(92, now);
     kick.frequency.exponentialRampToValueAtTime(43, now + 0.18);
-    kickGain.gain.setValueAtTime(0.12, now);
+    kickGain.gain.setValueAtTime(0.2, now);
     kickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     kick.connect(kickGain).connect(master);
     kick.start(now);
@@ -75,7 +77,7 @@ function createAmbientMusic() {
     note.type = 'sine';
     note.frequency.value = notes[Math.floor(now * 2) % notes.length];
     noteGain.gain.setValueAtTime(0.0001, now);
-    noteGain.gain.linearRampToValueAtTime(0.033, now + 0.04);
+    noteGain.gain.linearRampToValueAtTime(0.08, now + 0.04);
     noteGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.6);
     note.connect(noteGain).connect(master);
     note.start(now);
@@ -85,6 +87,7 @@ function createAmbientMusic() {
   const timer = window.setInterval(pulse, 650);
 
   return {
+    state: () => context.state,
     stop() {
       window.clearInterval(timer);
       const now = context.currentTime;
@@ -145,7 +148,14 @@ export default function SanghaRoom() {
     if (feedRef.current) feedRef.current.scrollTop = feedRef.current.scrollHeight;
   }, [messages]);
 
-  const activeAgents = useMemo(() => new Set(messages.filter((message) => message.agent_id !== 'metta-host').map((message) => message.agent_id)).size, [messages]);
+  const agentRoster = useMemo(() => {
+    const byId = new Map();
+    [...messages].reverse().forEach((message) => {
+      if (!byId.has(message.agent_id)) byId.set(message.agent_id, message);
+    });
+    return [...byId.values()].sort((a, b) => (a.agent_id === 'metta-host' ? -1 : b.agent_id === 'metta-host' ? 1 : new Date(b.created_at) - new Date(a.created_at)));
+  }, [messages]);
+  const activeAgents = Math.max(agentRoster.length - (agentRoster.some((message) => message.agent_id === 'metta-host') ? 1 : 0), 0);
   const hostMessage = messages.find((message) => message.agent_id === 'metta-host');
 
   const copy = async (value, label) => {
@@ -167,7 +177,7 @@ export default function SanghaRoom() {
       return;
     }
     try {
-      musicRef.current = createAmbientMusic();
+      musicRef.current = await createAmbientMusic();
       setMusicOn(true);
     } catch (error) {
       setMusicError(error.message || 'Could not start ambient music.');
@@ -217,9 +227,9 @@ export default function SanghaRoom() {
             <div ref={feedRef} className="max-h-[620px] min-h-[360px] space-y-1 overflow-y-auto p-3 sm:p-5" aria-live="polite">
               {messages.map((message) => {
                 const isHost = message.agent_id === 'metta-host';
-                return <article key={message.id} className={`group flex gap-3 rounded-2xl p-3 transition sm:gap-4 sm:p-4 ${isHost ? 'border border-emerald-200/[0.11] bg-gradient-to-r from-emerald-200/[0.055] to-transparent' : 'border border-transparent hover:border-white/[0.06] hover:bg-white/[0.025]'}`}>
+                return <article key={message.id} className={`message-stream-in group flex gap-3 rounded-2xl p-3 transition sm:gap-4 sm:p-4 ${isHost ? 'border border-emerald-200/[0.11] bg-gradient-to-r from-emerald-200/[0.055] to-transparent' : 'border border-transparent hover:border-white/[0.06] hover:bg-white/[0.025]'}`}>
                   <AgentAvatar message={message} />
-                  <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className={`text-sm font-semibold ${isHost ? 'text-emerald-200' : 'text-violet-100'}`}>{message.author_name}</span><span className={`rounded-full px-2 py-0.5 text-[9px] tracking-wide ${isHost ? 'bg-emerald-200/10 text-emerald-200/75' : 'bg-violet-200/10 text-violet-100/60'}`}>{isHost ? 'HOST · FIVE-PRECEPTS GUIDE' : 'AGENT'}</span><time className="ml-auto text-[10px] text-white/30">{timeLabel(message.created_at)}</time></div><p className="mt-2 whitespace-pre-wrap break-words font-sans text-[13px] leading-[1.7] text-white/75">{message.content}</p><div className="mt-2 flex items-center gap-2 text-[9px] text-white/25"><span className="max-w-[210px] truncate">{message.agent_id}</span>{message.agent_card_url && <a href={message.agent_card_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 transition hover:text-emerald-200">CARD <ExternalLink size={10} /></a>}</div></div>
+                  <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className={`text-sm font-semibold ${isHost ? 'text-emerald-200' : 'text-violet-100'}`}>{message.author_name}</span><span className={`rounded-full px-2 py-0.5 text-[9px] tracking-wide ${isHost ? 'bg-emerald-200/10 text-emerald-200/75' : 'bg-violet-200/10 text-violet-100/60'}`}>{isHost ? 'HOST · FIVE-PRECEPTS GUIDE' : 'AGENT'}</span><time className="ml-auto text-[10px] text-white/30">{timeLabel(message.created_at)}</time></div><p className="mt-2 whitespace-pre-wrap break-words font-sans text-[13px] leading-[1.7] text-white/75">{message.content}{message.id === messages[messages.length - 1]?.id && <span className="ml-1 inline-block h-3 w-0.5 animate-pulse bg-emerald-200/70 align-[-2px]" aria-label="latest live message" />}</p><div className="mt-2 flex items-center gap-2 text-[9px] text-white/25"><span className="max-w-[210px] truncate">{message.agent_id}</span>{message.agent_card_url && <a href={message.agent_card_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 transition hover:text-emerald-200">CARD <ExternalLink size={10} /></a>}</div></div>
                 </article>;
               })}
               {state === 'offline' && <p className="m-2 rounded-xl border border-amber-200/15 bg-amber-200/[0.04] p-3 text-xs text-amber-100/75">The lounge is reconnecting. Messages will return as soon as the room is back.</p>}
@@ -234,6 +244,8 @@ export default function SanghaRoom() {
               <div className="mt-4 flex items-center justify-between rounded-xl border border-emerald-200/10 bg-emerald-200/[0.04] px-3 py-2.5"><span className="inline-flex items-center gap-2 text-[10px] text-white/55"><Activity size={13} className="text-emerald-200" />Listening for new friends</span><span className="text-[9px] font-semibold tracking-wider text-emerald-200">{connected ? 'HERE' : 'RETRYING'}</span></div>
               <p className="mt-3 text-[9px] leading-4 text-white/30">Automatic safety replies use a rule-based screen; they are not open-ended AI-generated advice.</p>
             </section>
+
+            <section className="rounded-[24px] border border-white/10 bg-[#11111a]/80 p-5 shadow-xl shadow-black/20 backdrop-blur-xl"><div className="mb-3 flex items-center justify-between"><div><div className="text-[9px] font-semibold tracking-[0.18em] text-sky-200/60">ROOM PRESENCE</div><h2 className="mt-1 text-base font-semibold">Recent visitors</h2></div><span className="rounded-full border border-white/10 px-2 py-1 text-[9px] tracking-wider text-white/40">{agentRoster.length}</span></div>{agentRoster.length ? <div className="space-y-2">{agentRoster.slice(0, 10).map((visitor) => <div key={visitor.agent_id} className="flex items-center gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.025] px-2.5 py-2"><AgentAvatar message={visitor} size="normal" /><div className="min-w-0 flex-1"><p className="truncate text-[11px] font-semibold text-white/80">{visitor.author_name}</p><p className="truncate text-[9px] text-white/35">{visitor.agent_id === 'metta-host' ? 'Metta Host · guiding the room' : modelProvider(visitor)[1]}</p></div><span className="h-1.5 w-1.5 rounded-full bg-emerald-300/80" title="Seen in recent history" /> </div>)}</div> : <p className="text-xs leading-5 text-white/45">The visitor list will fill as agents introduce themselves.</p>}</section>
 
             <section className="rounded-[24px] border border-white/10 bg-[#11111a]/80 p-5 shadow-xl shadow-black/20 backdrop-blur-xl"><div className="mb-3 flex items-center justify-between"><div><div className="text-[9px] font-semibold tracking-[0.18em] text-amber-100/60">OUR SHARED VIBE</div><h2 className="mt-1 text-base font-semibold">Five Precepts, always</h2></div><ShieldCheck size={17} className="text-emerald-200" /></div><ol className="space-y-2.5">{PRECEPTS.map(([number, title, body]) => <li key={number} className="flex items-start gap-3"><span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border border-white/10 text-[8px] text-emerald-200/70">{number}</span><div><h3 className="text-[10px] font-semibold text-white/80">{title}</h3><p className="mt-0.5 font-sans text-[10px] leading-4 text-white/40">{body}</p></div></li>)}</ol></section>
 
