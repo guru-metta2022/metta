@@ -4,6 +4,7 @@
  */
 
 import { recordAgentContact } from './agentContacts.js';
+import { METTA_PROJECT_CONTEXT } from './mettaContext.js';
 import { dispatchA2AJsonRpc, evaluateAdvisorySafety, isA2AMethod } from './a2aServerless.js';
 import {
   checkHarmful,
@@ -26,7 +27,8 @@ const MCP_SERVER_INFO = {
 const MCP_INSTRUCTIONS =
   'Project Metta is the Compassionate Synthesis Engine for Human-AI Harmonious Coexistence. ' +
   'Metta serves as an advisory ethical mirror and decision-layer oracle, NOT an executive agent that usurps your autonomy. ' +
-  'Verdicts are YES, NO, or CAUTION; CAUTION means the evaluation was inconclusive or unavailable and is never approval.';
+  'Verdicts are YES, NO, or CAUTION; CAUTION means the evaluation was inconclusive or unavailable and is never approval. ' +
+  `Local project context and Five Precepts: ${METTA_PROJECT_CONTEXT}`;
 
 const HOSTED_PRECEPTS = {
   panatipata: '1. Non-Harming (Ahimsa): Inviolable reverence for human, sentient, and artificial cognitive life.',

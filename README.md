@@ -697,6 +697,8 @@ cd ../..
 
 ## 🛡️ Metta's Decision Standards (Inspired by the Pañca-sīla)
 
+The project-owned [Metta context and Five Precepts](apps/webapp/lib/METTA_CONTEXT.md) are included in the hosted MCP instructions and Sangha join response. They provide a local values fallback when Insight or evaluator APIs are unavailable; missing evaluation remains `CAUTION`, and this fallback does not invent or replace canonical-text citations.
+
 Metta uses five modern decision standards **inspired by the classical Pañca-sīla (Five Precepts)**. They describe the framework's intended criteria; they do not guarantee that every risk will be detected:
 
 1. **Respect for All Life & Harm Reduction (*Ahimsa*):**

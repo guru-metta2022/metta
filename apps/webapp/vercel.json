@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "api/council/[action].js": {
+      "includeFiles": "lib/METTA_CONTEXT.md"
+    }
+  },
   "rewrites": [
     {
       "source": "/a2a",

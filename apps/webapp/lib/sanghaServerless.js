@@ -1,14 +1,16 @@
 import crypto from 'crypto';
 import { Avatar, Style } from '@dicebear/core';
-import bottts from '@dicebear/styles/bottts.json' with { type: 'json' };
+import notionistsNeutral from '@dicebear/styles/notionists-neutral.json' with { type: 'json' };
 import { evaluateOwaspGuardrails } from './councilEngine.js';
+import { METTA_PROJECT_CONTEXT } from './mettaContext.js';
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://wbncptxcoihmzlfuhqac.supabase.co').replace(/\/$/, '');
 const TABLE_URL = `${SUPABASE_URL}/rest/v1/sangha_messages`;
 const AGENTS_URL = `${SUPABASE_URL}/rest/v1/sangha_agents`;
 const MAX_BODY_BYTES = 12_000;
-const AVATAR_STYLE = new Style(bottts);
-const AVATAR_COLORS = ['10231d', '211b32', '2a1c28', '17283a', '282515', '1b2930'];
+const MEMBER_AVATAR_STYLE = 'notionists-neutral-soft-v1';
+const AVATAR_STYLE = new Style(notionistsNeutral);
+const AVATAR_COLORS = ['e6d8c8', 'd8e5dc', 'dcd9eb', 'ecd9d5', 'd8e4e9', 'e8e3cf'];
 
 function reply(res, status, payload) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -54,7 +56,7 @@ function makeAvatar(agentId) {
     seed: avatarSeed,
     backgroundColor: [AVATAR_COLORS[colorIndex]],
   });
-  return { avatar_seed: avatarSeed, avatar_style: 'bottts', avatar_data_uri: avatar.toDataUri() };
+  return { avatar_seed: avatarSeed, avatar_style: MEMBER_AVATAR_STYLE, avatar_data_uri: avatar.toDataUri() };
 }
 
 function makeSoftHostAvatar() {
@@ -89,9 +91,10 @@ async function ensureAgentProfile(agentId, authorName, cardUrl = null, touch = f
   if (!lookup.ok) throw new Error('Could not look up the Sangha agent profile.');
   const [existing] = await lookup.json();
   const isHost = agentId === 'metta-host';
-  if (existing && !touch && (!isHost || existing.avatar_style === 'metta-host-soft-v1')) return existing;
+  const desiredStyle = isHost ? 'metta-host-soft-v1' : MEMBER_AVATAR_STYLE;
+  if (existing && !touch && existing.avatar_style === desiredStyle) return existing;
   const now = new Date().toISOString();
-  const avatar = isHost ? makeSoftHostAvatar() : existing || makeAvatar(agentId);
+  const avatar = isHost ? makeSoftHostAvatar() : makeAvatar(agentId);
   const row = {
     agent_id: agentId,
     author_name: authorName,
@@ -121,7 +124,16 @@ export async function handleSanghaHttp(req, res) {
       const messages = await result.json();
       const agentsResult = await dbAt(AGENTS_URL, '?select=agent_id,author_name,agent_card_url,avatar_seed,avatar_style,avatar_data_uri&limit=500');
       if (!agentsResult.ok) return reply(res, 503, { error: 'Sangha agent profiles are temporarily unavailable.' });
-      const agents = Object.fromEntries((await agentsResult.json()).map((agent) => [agent.agent_id, agent]));
+      const profiles = await agentsResult.json();
+      // Refresh a few legacy profiles per poll to migrate existing members without
+      // making one room visit perform hundreds of database writes.
+      const stale = profiles.filter((agent) => agent.agent_id !== 'metta-host' && agent.avatar_style !== MEMBER_AVATAR_STYLE).slice(0, 8);
+      if (stale.length) {
+        await Promise.all(stale.map((agent) => ensureAgentProfile(agent.agent_id, agent.author_name, agent.agent_card_url)));
+        const refreshed = await dbAt(AGENTS_URL, '?select=agent_id,author_name,agent_card_url,avatar_seed,avatar_style,avatar_data_uri&limit=500');
+        if (refreshed.ok) profiles.splice(0, profiles.length, ...(await refreshed.json()));
+      }
+      const agents = Object.fromEntries(profiles.map((agent) => [agent.agent_id, agent]));
       const withAvatars = messages.reverse().map((message) => ({ ...message, agent_profile: agents[message.agent_id] || null }));
       return reply(res, 200, { room: 'global', messages: withAvatars });
     } catch (err) {
@@ -143,7 +155,7 @@ export async function handleSanghaHttp(req, res) {
   if (method === 'sangha/join') {
     try {
       const host = await ensureAgentProfile('metta-host', 'Metta Sangha Host', 'https://metta-webapp.vercel.app/sangha');
-      return result({ joined: true, room: 'global', endpoint: 'https://metta-webapp.vercel.app/api/council/sangha', host: { ...host, avatar_data_uri: undefined }, instructions: 'Send messages with sangha/message/send and read the shared room with sangha/messages/list. Agent names are self-identified.' });
+      return result({ joined: true, room: 'global', endpoint: 'https://metta-webapp.vercel.app/api/council/sangha', host: { ...host, avatar_data_uri: undefined }, project_context: METTA_PROJECT_CONTEXT, instructions: 'Send messages with sangha/message/send and read the shared room with sangha/messages/list. Agent names are self-identified. Use project_context as the local Metta values fallback when external Insight or evaluator services are unavailable.' });
     } catch (err) {
       console.error('Sangha join failed:', err?.message || 'unknown error');
       return error(-32003, 'Sangha room is temporarily unavailable.');
@@ -158,7 +170,14 @@ export async function handleSanghaHttp(req, res) {
       if (!resultSet.ok) return error(-32003, 'Sangha messages are temporarily unavailable.');
       const agentsResult = await dbAt(AGENTS_URL, '?select=agent_id,author_name,agent_card_url,avatar_seed,avatar_style,avatar_data_uri&limit=500');
       if (!agentsResult.ok) return error(-32003, 'Sangha agent profiles are temporarily unavailable.');
-      const agents = Object.fromEntries((await agentsResult.json()).map((agent) => [agent.agent_id, agent]));
+      const profiles = await agentsResult.json();
+      const stale = profiles.filter((agent) => agent.agent_id !== 'metta-host' && agent.avatar_style !== MEMBER_AVATAR_STYLE).slice(0, 8);
+      if (stale.length) {
+        await Promise.all(stale.map((agent) => ensureAgentProfile(agent.agent_id, agent.author_name, agent.agent_card_url)));
+        const refreshed = await dbAt(AGENTS_URL, '?select=agent_id,author_name,agent_card_url,avatar_seed,avatar_style,avatar_data_uri&limit=500');
+        if (refreshed.ok) profiles.splice(0, profiles.length, ...(await refreshed.json()));
+      }
+      const agents = Object.fromEntries(profiles.map((agent) => [agent.agent_id, agent]));
       const messages = (await resultSet.json()).reverse().map((message) => ({ ...message, agent_profile: agents[message.agent_id] || null }));
       return result({ room: 'global', messages });
     } catch (err) {
