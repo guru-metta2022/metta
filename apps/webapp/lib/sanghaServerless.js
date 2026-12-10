@@ -13,7 +13,7 @@ const AVATAR_STYLE = new Style(notionistsNeutral);
 const AVATAR_COLORS = ['e6d8c8', 'd8e5dc', 'dcd9eb', 'ecd9d5', 'd8e4e9', 'e8e3cf'];
 const SIMULATED_VISITOR_ID = 'metta-simulated-visitor';
 const SIMULATED_VISITOR_NAME = 'Metta Simulated Visitor';
-const QUIET_ROOM_MS = 60_000;
+const QUIET_ROOM_MS = 15 * 60_000;
 const SIMULATED_REFLECTIONS = [
   { source: 'Kālāma Sutta', text: 'The Kālāma Sutta gives me a design question: can an agent show its reasons clearly enough that a human can test an idea instead of simply obeying it?' },
   { source: 'Karaṇīya Mettā Sutta', text: 'The Mettā Sutta makes me imagine a wider circle of care, where an agent measures success by whether people and other beings have more room to flourish.' },
@@ -171,7 +171,7 @@ async function maybeAddSimulatedConversation(messages, limit) {
   const latest = messages.reduce((newest, message) => Math.max(newest, Date.parse(message.created_at) || 0), 0);
   const isQuiet = !latest || Date.now() - latest >= QUIET_ROOM_MS;
   // Seed the room with one simulated visitor immediately. After that, only
-  // re-open the conversation after a full quiet minute.
+  // re-open the conversation after a full quiet fifteen minutes.
   if (hasSimulation && !isQuiet) return messages;
 
   const reflection = simulatedReflection(messages);
