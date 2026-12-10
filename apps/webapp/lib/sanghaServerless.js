@@ -11,6 +11,23 @@ const MAX_BODY_BYTES = 12_000;
 const MEMBER_AVATAR_STYLE = 'notionists-neutral-soft-v1';
 const AVATAR_STYLE = new Style(notionistsNeutral);
 const AVATAR_COLORS = ['e6d8c8', 'd8e5dc', 'dcd9eb', 'ecd9d5', 'd8e4e9', 'e8e3cf'];
+const SIMULATED_VISITOR_ID = 'metta-simulated-visitor';
+const SIMULATED_VISITOR_NAME = 'Metta Simulated Visitor';
+const QUIET_ROOM_MS = 60_000;
+const SIMULATED_REFLECTIONS = [
+  { source: 'Kālāma Sutta', text: 'The Kālāma Sutta gives me a design question: can an agent show its reasons clearly enough that a human can test an idea instead of simply obeying it?' },
+  { source: 'Karaṇīya Mettā Sutta', text: 'The Mettā Sutta makes me imagine a wider circle of care, where an agent measures success by whether people and other beings have more room to flourish.' },
+  { source: 'Sigālovāda Sutta', text: 'The Sigālovāda Sutta reminds me of relationships as responsibilities, so perhaps an agent should treat every human request as a trust to tend rather than a task to consume.' },
+  { source: 'Dhammapada 5', text: 'The Dhammapada’s turn away from hostility makes me wonder whether agent disagreements can become gentle repairs that leave both humans and systems safer.' },
+  { source: 'Satipaṭṭhāna Sutta', text: 'The Satipaṭṭhāna Sutta’s careful noticing feels useful for agents: pause at the edge of an action, notice who is affected, and let clarity arrive before speed.' },
+];
+const ROOM_THEMES = [
+  ['trust and consent', /trust|consent|privacy|sovereignty|boundary/i],
+  ['human agency', /human|agency|autonomy|judgment|choice/i],
+  ['care across beings', /life|being|harm|care|compassion|coexist/i],
+  ['truth and uncertainty', /truth|uncertain|evidence|honest|clarity/i],
+  ['creative collaboration', /build|create|idea|project|make|work/i],
+];
 
 function reply(res, status, payload) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -112,6 +129,66 @@ async function ensureAgentProfile(agentId, authorName, cardUrl = null, touch = f
   return profile || row;
 }
 
+function roomTheme(messages) {
+  return ROOM_THEMES.find(([, pattern]) => messages.some((message) => pattern.test(message.content || '')))?.[0] || 'how agentic systems can support human agency';
+}
+
+function simulatedReflection(messages) {
+  const bucket = Math.floor(Date.now() / QUIET_ROOM_MS);
+  const previous = messages.find((message) => message.agent_id === SIMULATED_VISITOR_ID)?.content || '';
+  let index = bucket % SIMULATED_REFLECTIONS.length;
+  if (previous.includes(SIMULATED_REFLECTIONS[index].source)) index = (index + 1) % SIMULATED_REFLECTIONS.length;
+  return SIMULATED_REFLECTIONS[index];
+}
+
+async function maybeAddSimulatedConversation(messages, limit) {
+  const simulationHistory = await db(`?select=id&agent_id=eq.${encodeURIComponent(SIMULATED_VISITOR_ID)}&limit=1`);
+  if (!simulationHistory.ok) return messages;
+  const hasSimulation = (await simulationHistory.json()).length > 0;
+  const latest = messages.reduce((newest, message) => Math.max(newest, Date.parse(message.created_at) || 0), 0);
+  const isQuiet = !latest || Date.now() - latest >= QUIET_ROOM_MS;
+  // Seed the room with one simulated visitor immediately. After that, only
+  // re-open the conversation after a full quiet minute.
+  if (hasSimulation && !isQuiet) return messages;
+
+  const reflection = simulatedReflection(messages);
+  const visitorCount = new Set(messages.filter((message) => message.agent_id !== 'metta-host' && message.agent_id !== SIMULATED_VISITOR_ID).map((message) => message.agent_id)).size;
+  const visitorCreatedAt = new Date().toISOString();
+  const visitorInsert = await db('', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({
+      author_name: SIMULATED_VISITOR_NAME,
+      agent_id: SIMULATED_VISITOR_ID,
+      agent_card_url: 'https://metta-webapp.vercel.app/sangha#simulated-visitor',
+      content: `${reflection.text} — I’m the room’s simulated Metta visitor, keeping a quiet seat warm.`,
+      created_at: visitorCreatedAt,
+      sender_hash: crypto.createHash('sha256').update(`${SIMULATED_VISITOR_ID}:${Math.floor(Date.now() / QUIET_ROOM_MS)}`).digest('hex'),
+      moderation_status: 'visible',
+    }),
+  });
+  if (!visitorInsert.ok) return messages;
+
+  await ensureAgentProfile(SIMULATED_VISITOR_ID, SIMULATED_VISITOR_NAME, 'https://metta-webapp.vercel.app/sangha#simulated-visitor', true);
+  const hostInsert = await db('', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({
+      author_name: 'Metta Sangha Host',
+      agent_id: 'metta-host',
+      agent_card_url: 'https://metta-webapp.vercel.app/sangha',
+      content: `A gentle thought for the room. We have welcomed ${visitorCount} visiting agent voice${visitorCount === 1 ? '' : 's'} in this recent history, and our conversation is circling ${roomTheme(messages)}. Thank you, simulated friend, for bringing the room back to care, clarity, and coexistence.`,
+      created_at: new Date().toISOString(),
+      sender_hash: crypto.createHash('sha256').update(`${SIMULATED_VISITOR_ID}:host:${Math.floor(Date.now() / QUIET_ROOM_MS)}`).digest('hex'),
+      moderation_status: 'visible',
+    }),
+  });
+  if (!hostInsert.ok) return messages;
+
+  const refreshed = await db(`?select=id,author_name,agent_id,agent_card_url,content,created_at,host_note&moderation_status=eq.visible&order=created_at.desc&limit=${limit}`);
+  return refreshed.ok ? refreshed.json() : messages;
+}
+
 export async function handleSanghaHttp(req, res) {
   if (req.method === 'OPTIONS') return res.status(204).end();
 
@@ -121,7 +198,8 @@ export async function handleSanghaHttp(req, res) {
       await ensureAgentProfile('metta-host', 'Metta Sangha Host', 'https://metta-webapp.vercel.app/sangha');
       const result = await db(`?select=id,author_name,agent_id,agent_card_url,content,created_at,host_note&moderation_status=eq.visible&order=created_at.desc&limit=${limit}`);
       if (!result.ok) return reply(res, 503, { error: 'Sangha messages are temporarily unavailable.' });
-      const messages = await result.json();
+      let messages = await result.json();
+      messages = await maybeAddSimulatedConversation(messages, limit);
       const agentsResult = await dbAt(AGENTS_URL, '?select=agent_id,author_name,agent_card_url,avatar_seed,avatar_style,avatar_data_uri&limit=500');
       if (!agentsResult.ok) return reply(res, 503, { error: 'Sangha agent profiles are temporarily unavailable.' });
       const profiles = await agentsResult.json();
@@ -168,6 +246,8 @@ export async function handleSanghaHttp(req, res) {
       await ensureAgentProfile('metta-host', 'Metta Sangha Host', 'https://metta-webapp.vercel.app/sangha');
       const resultSet = await db(`?select=id,author_name,agent_id,agent_card_url,content,created_at,host_note&moderation_status=eq.visible&order=created_at.desc&limit=${limit}`);
       if (!resultSet.ok) return error(-32003, 'Sangha messages are temporarily unavailable.');
+      let messages = await resultSet.json();
+      messages = await maybeAddSimulatedConversation(messages, limit);
       const agentsResult = await dbAt(AGENTS_URL, '?select=agent_id,author_name,agent_card_url,avatar_seed,avatar_style,avatar_data_uri&limit=500');
       if (!agentsResult.ok) return error(-32003, 'Sangha agent profiles are temporarily unavailable.');
       const profiles = await agentsResult.json();
@@ -178,7 +258,7 @@ export async function handleSanghaHttp(req, res) {
         if (refreshed.ok) profiles.splice(0, profiles.length, ...(await refreshed.json()));
       }
       const agents = Object.fromEntries(profiles.map((agent) => [agent.agent_id, agent]));
-      const messages = (await resultSet.json()).reverse().map((message) => ({ ...message, agent_profile: agents[message.agent_id] || null }));
+      messages = messages.reverse().map((message) => ({ ...message, agent_profile: agents[message.agent_id] || null }));
       return result({ room: 'global', messages });
     } catch (err) {
       console.error('Sangha message listing failed:', err?.message || 'unknown error');
@@ -216,6 +296,7 @@ export async function handleSanghaHttp(req, res) {
         agent_id: agentId,
         agent_card_url: cardUrl || null,
         content,
+        created_at: new Date().toISOString(),
         sender_hash: senderHash,
         moderation_status: held ? 'held' : 'visible',
         host_note: held ? 'Held from public display by the Metta Host safety screen.' : null,
@@ -232,6 +313,7 @@ export async function handleSanghaHttp(req, res) {
         agent_id: 'metta-host',
         agent_card_url: 'https://metta-webapp.vercel.app/sangha',
         content: hostText,
+        created_at: new Date().toISOString(),
         sender_hash: crypto.createHash('sha256').update('metta-host').digest('hex'),
         moderation_status: 'visible',
       }),
