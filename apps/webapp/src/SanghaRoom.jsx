@@ -42,7 +42,7 @@ async function createAmbientMusic() {
   if (context.state !== 'running') await context.resume();
   const master = context.createGain();
   // Audible on ordinary laptop speakers while remaining a background layer.
-  master.gain.value = 0.72;
+  master.gain.value = 0.86;
   master.connect(context.destination);
   const activeNodes = [];
   const notes = [196, 246.94, 293.66, 220, 329.63, 293.66, 246.94, 174.61];
