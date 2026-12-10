@@ -11,6 +11,10 @@
     {
       "source": "/mcp/sse",
       "destination": "/api/council/mcp"
+    },
+    {
+      "source": "/sangha",
+      "destination": "/index.html"
     }
   ]
 }

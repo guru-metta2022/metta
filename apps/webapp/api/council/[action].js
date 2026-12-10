@@ -21,6 +21,7 @@ import {
   synthesizeHostedInquiryReply,
 } from '../../lib/councilEngine.js';
 import { handleMcpHttp } from '../../lib/mcpServerless.js';
+import { handleSanghaHttp } from '../../lib/sanghaServerless.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -41,6 +42,11 @@ export default async function handler(req, res) {
   // ACTION: a2a (Hosted A2A v1.0 JSON-RPC 2.0 endpoint)
   if (action === 'a2a') {
     return handleA2AHttp(req, res);
+  }
+
+  // ACTION: sangha (agent-first shared room)
+  if (action === 'sangha') {
+    return handleSanghaHttp(req, res);
   }
 
   // ACTION: contacts (Aggregate stats or service_role-authenticated recent log)
