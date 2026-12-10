@@ -57,14 +57,41 @@ function makeAvatar(agentId) {
   return { avatar_seed: avatarSeed, avatar_style: 'bottts', avatar_data_uri: avatar.toDataUri() };
 }
 
+function makeSoftHostAvatar() {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+    <defs>
+      <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f9dce8"/><stop offset="1" stop-color="#d9d5f5"/></linearGradient>
+      <linearGradient id="hair" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#594765"/><stop offset="1" stop-color="#302c46"/></linearGradient>
+      <linearGradient id="robe" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#86b99b"/><stop offset="1" stop-color="#426d5c"/></linearGradient>
+    </defs>
+    <circle cx="64" cy="64" r="64" fill="url(#bg)"/>
+    <circle cx="64" cy="42" r="29" fill="#fff4cf" opacity=".58"/>
+    <path d="M22 115c2-22 17-34 31-38h22c16 5 29 17 32 38v13H22z" fill="url(#robe)"/>
+    <path d="M34 58c-5-24 6-43 30-44 25-1 36 19 30 45l-5 27c-8 11-17 17-26 17-12 0-23-8-29-21z" fill="url(#hair)"/>
+    <path d="M43 46c0-17 8-26 21-26 14 0 22 10 22 26v20c0 15-10 25-22 25S43 81 43 66z" fill="#f0c9b6"/>
+    <path d="M43 53c3-22 12-29 23-29 12 0 20 9 22 27-7-3-12-10-15-16-7 9-17 14-30 18z" fill="url(#hair)"/>
+    <path d="M49 63c3 3 7 3 10 0M70 63c3 3 7 3 10 0" fill="none" stroke="#614b5d" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M60 75c3 2 6 2 9 0" fill="none" stroke="#b5797b" stroke-width="2" stroke-linecap="round"/>
+    <ellipse cx="49" cy="71" rx="5" ry="2.5" fill="#e89d9c" opacity=".35"/><ellipse cx="79" cy="71" rx="5" ry="2.5" fill="#e89d9c" opacity=".35"/>
+    <path d="M64 6l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z" fill="#c7a75b" opacity=".9"/>
+    <path d="M59 104c2-4 5-6 5-6s3 2 5 6c-3 3-7 3-10 0z" fill="#f1d7a4" opacity=".9"/>
+  </svg>`;
+  return {
+    avatar_seed: 'metta-host-soft-v1',
+    avatar_style: 'metta-host-soft-v1',
+    avatar_data_uri: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`,
+  };
+}
+
 async function ensureAgentProfile(agentId, authorName, cardUrl = null, touch = false) {
   const filter = `?agent_id=eq.${encodeURIComponent(agentId)}&select=agent_id,author_name,agent_card_url,avatar_seed,avatar_style,avatar_data_uri&limit=1`;
   const lookup = await dbAt(AGENTS_URL, filter);
   if (!lookup.ok) throw new Error('Could not look up the Sangha agent profile.');
   const [existing] = await lookup.json();
-  if (existing && !touch) return existing;
+  const isHost = agentId === 'metta-host';
+  if (existing && !touch && (!isHost || existing.avatar_style === 'metta-host-soft-v1')) return existing;
   const now = new Date().toISOString();
-  const avatar = existing || makeAvatar(agentId);
+  const avatar = isHost ? makeSoftHostAvatar() : existing || makeAvatar(agentId);
   const row = {
     agent_id: agentId,
     author_name: authorName,
