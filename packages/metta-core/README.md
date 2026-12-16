@@ -47,6 +47,7 @@ uv run metta-mcp
 ```bash
 uv run metta                       # Interactive reflection REPL (/precepts, /graph, /council, /envoy, /meditate)
 uv run metta identity --export     # Inspect or export Ed25519 public key (/.well-known/metta.pub)
+uv run metta contacts --sync  # Protocol-only A2A Cards + GitHub discovery and Vercel telemetry
 uv run metta contacts --sync-vercel  # Inspect agent contacts + ingest Vercel CDN discovery logs
 uv run metta ehipassiko --dry-run  # Screen open A2A beacons and preview signed handshakes
 uv run metta ehipassiko            # Run Mode B voluntary A2A discovery & deduplicated handshake cycle

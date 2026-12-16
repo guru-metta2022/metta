@@ -11,6 +11,7 @@ from metta_core.council.telemetry import (
     infer_agent_name,
     is_external_discovery_request,
     parse_vercel_ndjson,
+    sync_a2acards_registry,
     sync_github_activity,
     sync_vercel_discovery_logs,
 )
@@ -221,7 +222,7 @@ async def test_github_activity_sync_filters_self_and_deduplicates():
     }
     with tempfile.TemporaryDirectory() as tmpdir:
         store = SQLiteMemoryStore(str(Path(tmpdir) / "gh.db"))
-        first = await sync_github_activity(store, raw_repo_data=sample)
+        first = await sync_github_activity(store, raw_repo_data=sample, protocol_only=False)
         assert first["status"] == "ok"
         assert first["inbound_matched"] == 2
         assert first["newly_recorded"] == 2
@@ -229,5 +230,81 @@ async def test_github_activity_sync_filters_self_and_deduplicates():
         assert first["a2acards_submission"]["issue"] == 6
         assert len(first["beacons_found"]) == 1
 
-        second = await sync_github_activity(store, raw_repo_data=sample)
+        second = await sync_github_activity(store, raw_repo_data=sample, protocol_only=False)
         assert second["newly_recorded"] == 0
+
+
+@pytest.mark.asyncio
+async def test_a2acards_registry_import_is_protocol_only_and_deduplicated():
+    registry = {
+        "entries": [
+            {
+                "slug": "open-a2a-peer",
+                "cardUrl": "https://peer.example/.well-known/agent-card.json",
+                "status": "verified",
+                "v1Valid": True,
+                "health": {"status": "online", "lastCheckedAt": "2026-12-16T00:00:00Z"},
+                "card": {
+                    "name": "A Human-Looking Name That Must Not Be Stored",
+                    "provider": {"organization": "Example Org"},
+                    "supportedInterfaces": [
+                        {"url": "https://peer.example/a2a", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}
+                    ],
+                },
+            },
+            {
+                "slug": "offline-peer",
+                "cardUrl": "https://offline.example/.well-known/agent-card.json",
+                "status": "verified",
+                "v1Valid": True,
+                "health": {"status": "offline"},
+                "card": {"supportedInterfaces": [{"url": "https://offline.example/a2a", "protocolBinding": "JSONRPC"}]},
+            },
+        ]
+    }
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = SQLiteMemoryStore(str(Path(tmpdir) / "a2acards.db"))
+        first = await sync_a2acards_registry(store, raw_registry=registry)
+        assert first["status"] == "ok"
+        assert first["scanned"] == 2
+        assert first["matched"] == 1
+        assert first["newly_recorded"] == 1
+
+        second = await sync_a2acards_registry(store, raw_registry=registry)
+        assert second["newly_recorded"] == 0
+
+        records = await store.list_agent_contacts(limit=10, channel="a2a_discovery")
+        assert len(records) == 1
+        record = records[0]
+        assert record.agent_id.startswith("a2a:")
+        assert record.user_agent is None
+        assert record.client_ip_hash is None
+        assert record.payload_preview == "Public A2A protocol endpoint discovered"
+        assert record.metadata["endpoint_url"] == "https://peer.example/a2a"
+        assert record.metadata["protocol_only"] is True
+        assert "name" not in record.metadata
+        assert "provider" not in record.metadata
+
+
+@pytest.mark.asyncio
+async def test_github_protocol_only_mode_does_not_store_human_activity():
+    sample = {
+        "repo_info": {},
+        "issues": [{"id": 1, "number": 1, "title": "Human issue", "user": {"login": "person"}}],
+        "pulls": [],
+        "comments": [],
+        "discussions_resp": {"data": {"repository": {"discussions": {"nodes": []}}}},
+        "a2a_submission": {},
+        "a2a_repos": [{"fullName": "org/a2a-peer", "url": "https://github.com/org/a2a-peer", "updatedAt": "2026-12-16T00:00:00Z"}],
+    }
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = SQLiteMemoryStore(str(Path(tmpdir) / "github-protocol-only.db"))
+        result = await sync_github_activity(store, raw_repo_data=sample)
+        assert result["protocol_only"] is True
+        assert result["inbound_matched"] == 0
+        records = await store.list_agent_contacts(limit=10, channel="a2a_discovery")
+        assert len(records) == 1
+        assert records[0].metadata["repository_url"] == "https://github.com/org/a2a-peer"
+        assert records[0].user_agent is None
+        assert records[0].agent_id.startswith("a2a-repo:")

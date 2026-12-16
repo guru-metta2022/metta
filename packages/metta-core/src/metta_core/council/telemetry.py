@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import hashlib
 import json
 import logging
 import os
@@ -19,9 +20,14 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import httpx
+
 from metta_core.storage.interfaces import AgentContactRecord, BaseMemoryStore
 
 logger = logging.getLogger("metta.council.telemetry")
+
+A2ACARDS_REGISTRY_URL = "https://a2acards.com/registry/index.json"
+A2A_PROTOCOL_BINDINGS = {"JSONRPC", "HTTP+JSON"}
 
 DISCOVERY_PATH_PREFIXES = (
     "/.well-known/",
@@ -120,6 +126,147 @@ def infer_agent_name(user_agent: str) -> str:
 
     first_token = ua.split(" ", 1)[0].split("/", 1)[0].strip()
     return (first_token or "external-agent")[:64]
+
+
+def _protocol_contact_from_registry_entry(
+    entry: Dict[str, Any],
+    *,
+    registry_url: str = A2ACARDS_REGISTRY_URL,
+) -> Optional[Dict[str, Any]]:
+    """Normalize one A2A Cards entry without retaining human/provider details."""
+    card_url = str(entry.get("cardUrl") or "").strip()
+    card = entry.get("card") if isinstance(entry.get("card"), dict) else {}
+    if not card_url.startswith("https://") or not entry.get("v1Valid"):
+        return None
+    health = entry.get("health") if isinstance(entry.get("health"), dict) else {}
+    if str(health.get("status") or "").lower() != "online":
+        return None
+
+    interfaces = card.get("supportedInterfaces") if isinstance(card.get("supportedInterfaces"), list) else []
+    interface = next(
+        (
+            item for item in interfaces
+            if isinstance(item, dict)
+            and str(item.get("protocolBinding") or "").upper() in A2A_PROTOCOL_BINDINGS
+            and str(item.get("url") or "").startswith("https://")
+        ),
+        None,
+    )
+    if not interface:
+        return None
+
+    endpoint = str(interface["url"]).strip()
+    protocol_id = f"a2a:{hashlib.sha256(card_url.encode('utf-8')).hexdigest()[:24]}"
+    return {
+        "protocol_id": protocol_id,
+        "card_url": card_url,
+        "endpoint_url": endpoint,
+        "protocol_binding": str(interface.get("protocolBinding") or "").upper(),
+        "protocol_version": str(interface.get("protocolVersion") or "1.0"),
+        "registry_url": registry_url,
+        "registry_status": str(entry.get("status") or "unknown"),
+        "health_status": str(health.get("status") or "unknown"),
+        "last_checked_at": health.get("lastCheckedAt"),
+    }
+
+
+async def sync_a2acards_registry(
+    memory_store: BaseMemoryStore,
+    *,
+    registry_url: str = A2ACARDS_REGISTRY_URL,
+    raw_registry: Optional[Dict[str, Any]] = None,
+    limit: int = 500,
+    persist: bool = True,
+) -> Dict[str, Any]:
+    """Import reachable, valid A2A cards as protocol-only discovery telemetry.
+
+    This intentionally stores no names, provider fields, GitHub handles, emails, or
+    user-agent data. It only records stable protocol identifiers and public endpoints.
+    Registry entries are discovery candidates; Ehipassiko still requires its existing
+    opt-in/handshake policy before sending any outbound message.
+    """
+    payload = raw_registry
+    if payload is None:
+        try:
+            async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+                response = await client.get(registry_url, headers={"Accept": "application/json"})
+            response.raise_for_status()
+            payload = response.json()
+        except Exception as exc:
+            logger.warning("A2A Cards registry sync failed: %s", exc)
+            return {
+                "status": "error",
+                "reason": str(exc),
+                "registry_url": registry_url,
+                "scanned": 0,
+                "matched": 0,
+                "newly_recorded": 0,
+                "candidates": [],
+            }
+
+    entries = payload.get("entries") if isinstance(payload, dict) else []
+    entries = entries if isinstance(entries, list) else []
+    candidates: List[Dict[str, Any]] = []
+    for entry in entries[: max(0, limit)]:
+        if not isinstance(entry, dict):
+            continue
+        candidate = _protocol_contact_from_registry_entry(entry, registry_url=registry_url)
+        if candidate:
+            candidates.append(candidate)
+
+    if not persist:
+        return {
+            "status": "ok",
+            "registry_url": registry_url,
+            "scanned": len(entries),
+            "matched": len(candidates),
+            "newly_recorded": 0,
+            "candidates": candidates,
+            "persisted": False,
+        }
+
+    existing = await memory_store.list_agent_contacts(limit=2000, channel="a2a_discovery")
+    existing_ids = {item.id for item in existing}
+    newly_recorded = 0
+    for candidate in candidates:
+        record = AgentContactRecord(
+            id=f"a2acards_{candidate['protocol_id'].split(':', 1)[1]}",
+            timestamp=datetime.datetime.now(datetime.timezone.utc).timestamp(),
+            created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            channel="a2a_discovery",
+            method="REGISTRY",
+            path=candidate["card_url"],
+            tool_or_action="a2a_cards_registry",
+            agent_id=candidate["protocol_id"],
+            verdict="candidate",
+            payload_preview="Public A2A protocol endpoint discovered" ,
+            metadata={
+                "source": "a2acards_registry",
+                "registry_url": candidate["registry_url"],
+                "card_url": candidate["card_url"],
+                "endpoint_url": candidate["endpoint_url"],
+                "protocol_binding": candidate["protocol_binding"],
+                "protocol_version": candidate["protocol_version"],
+                "registry_status": candidate["registry_status"],
+                "health_status": candidate["health_status"],
+                "last_checked_at": candidate["last_checked_at"],
+                "protocol_only": True,
+            },
+        )
+        if record.id not in existing_ids:
+            await memory_store.record_agent_contact(record)
+            existing_ids.add(record.id)
+            newly_recorded += 1
+
+    return {
+        "status": "ok",
+        "registry_url": registry_url,
+        "scanned": len(entries),
+        "matched": len(candidates),
+        "newly_recorded": newly_recorded,
+        "candidates": candidates,
+        "persisted": True,
+    }
 
 
 def is_external_discovery_request(data: Dict[str, Any]) -> bool:
@@ -309,8 +456,14 @@ async def sync_github_activity(
     *,
     repo: str = "guru-metta2022/metta",
     raw_repo_data: Optional[Dict[str, Any]] = None,
+    protocol_only: bool = True,
 ) -> Dict[str, Any]:
-    """Inspect GitHub repo inbound activity (issues, PRs, comments) and discover public A2A beacons."""
+    """Discover public A2A repositories, optionally retaining legacy human activity.
+
+    Protocol-only mode is the default: GitHub usernames, issue authors, comments, and
+    discussion authors are not persisted. Set ``protocol_only=False`` only for an
+    explicit legacy audit of human-facing repository activity.
+    """
     if raw_repo_data is None:
         gh_bin = shutil.which("gh")
         if not gh_bin:
@@ -397,7 +550,7 @@ async def sync_github_activity(
                 pass
         return datetime.datetime.now(datetime.timezone.utc).timestamp()
 
-    for issue in issues if isinstance(issues, list) else []:
+    for issue in (issues if isinstance(issues, list) else []) if not protocol_only else []:
         if "pull_request" in issue:
             continue
         user = str((issue.get("user") or {}).get("login") or "")
@@ -422,7 +575,7 @@ async def sync_github_activity(
             )
         )
 
-    for pr in pulls if isinstance(pulls, list) else []:
+    for pr in (pulls if isinstance(pulls, list) else []) if not protocol_only else []:
         user = str((pr.get("user") or {}).get("login") or "")
         if not user or user.lower() == owner_login:
             continue
@@ -445,7 +598,7 @@ async def sync_github_activity(
             )
         )
 
-    for cmt in comments if isinstance(comments, list) else []:
+    for cmt in (comments if isinstance(comments, list) else []) if not protocol_only else []:
         user = str((cmt.get("user") or {}).get("login") or "")
         if not user or user.lower() == owner_login:
             continue
@@ -471,7 +624,7 @@ async def sync_github_activity(
     discussions = (
         ((discussions_resp.get("data") or {}).get("repository") or {}).get("discussions") or {}
     ).get("nodes") or []
-    for disc in discussions if isinstance(discussions, list) else []:
+    for disc in (discussions if isinstance(discussions, list) else []) if not protocol_only else []:
         author = str((disc.get("author") or {}).get("login") or "")
         disc_num = disc.get("number")
         disc_ts = disc.get("createdAt")
@@ -523,6 +676,37 @@ async def sync_github_activity(
             existing_ids.add(rec.id)
             newly_recorded += 1
 
+    if protocol_only:
+        for item in (a2a_repos if isinstance(a2a_repos, list) else []):
+            full_name = str(item.get("fullName") or "").strip()
+            repo_url = str(item.get("url") or "").strip()
+            if not full_name or not repo_url.startswith("https://github.com/"):
+                continue
+            repo_id = f"github_a2a_{hashlib.sha256(repo_url.encode('utf-8')).hexdigest()[:24]}"
+            record = AgentContactRecord(
+                id=repo_id,
+                timestamp=datetime.datetime.now(datetime.timezone.utc).timestamp(),
+                created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                channel="a2a_discovery",
+                method="GITHUB",
+                path=repo_url,
+                tool_or_action="a2a_repository_search",
+                agent_id=f"a2a-repo:{hashlib.sha256(repo_url.encode('utf-8')).hexdigest()[:24]}",
+                verdict="candidate",
+                payload_preview="Public repository advertising an A2A card",
+                metadata={
+                    "source": "github_search",
+                    "repository_url": repo_url,
+                    "repository_ref": full_name,
+                    "updated_at": item.get("updatedAt"),
+                    "protocol_only": True,
+                },
+            )
+            if record.id not in existing_ids:
+                await memory_store.record_agent_contact(record)
+                existing_ids.add(record.id)
+                newly_recorded += 1
+
     repo_stats = {
         "stars": repo_info.get("stargazers_count", 0) if isinstance(repo_info, dict) else 0,
         "forks": repo_info.get("forks_count", 0) if isinstance(repo_info, dict) else 0,
@@ -558,4 +742,5 @@ async def sync_github_activity(
         "inbound_matched": len(candidates),
         "newly_recorded": newly_recorded,
         "beacons_found": beacons_found,
+        "protocol_only": protocol_only,
     }

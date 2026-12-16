@@ -29,7 +29,11 @@ from metta_core.council.identity import (
     PUBLIC_IDENTITY_PATH,
     MettaIdentity,
 )
-from metta_core.council.telemetry import sync_github_activity, sync_vercel_discovery_logs
+from metta_core.council.telemetry import (
+    sync_a2acards_registry,
+    sync_github_activity,
+    sync_vercel_discovery_logs,
+)
 from metta_core.council.transformative import TransformativeReframer, create_sangha_lineage
 from metta_core.storage.interfaces import AgentContactRecord, BaseMemoryStore
 from metta_core.storage.supabase_store import SupabaseMemoryStore
@@ -463,20 +467,28 @@ class MettaEhipassiko:
         force: bool = False,
         sync_github: bool = False,
         sync_vercel: bool = False,
+        sync_a2a_registry: bool = True,
         vercel_since: str = "6h",
         extra_targets: Optional[List[A2APeerTarget]] = None,
         http_client: Optional[httpx.AsyncClient] = None,
     ) -> Dict[str, Any]:
-        """Run one full Mode B cycle: sync GitHub & CDN discovery logs & handshake unhandled open peers."""
+        """Run one Mode B cycle with protocol-only discovery and opt-in handshakes."""
         github_sync_summary: Optional[Dict[str, Any]] = None
         if sync_github and not dry_run:
-            github_sync_summary = await sync_github_activity(self.memory_store)
+            github_sync_summary = await sync_github_activity(self.memory_store, protocol_only=True)
 
         vercel_sync_summary: Optional[Dict[str, Any]] = None
         if sync_vercel and not dry_run:
             vercel_sync_summary = await sync_vercel_discovery_logs(
                 self.memory_store,
                 since=vercel_since,
+            )
+
+        registry_sync_summary: Optional[Dict[str, Any]] = None
+        if sync_a2a_registry:
+            registry_sync_summary = await sync_a2acards_registry(
+                self.memory_store,
+                persist=not dry_run,
             )
 
         targets = list(OPEN_BEACON_REGISTRY) + list(extra_targets or [])
@@ -500,6 +512,7 @@ class MettaEhipassiko:
             "inbound_contacts_seen": inbound_count,
             "github_sync": github_sync_summary,
             "vercel_sync": vercel_sync_summary,
+            "a2a_registry_sync": registry_sync_summary,
             "targets_checked": len(targets),
             "attempts": [a.model_dump() for a in attempts],
         }

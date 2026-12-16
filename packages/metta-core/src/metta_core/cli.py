@@ -138,16 +138,21 @@ async def run_contacts_cli(
     channel: str | None = None,
     sync_vercel: bool = False,
     sync_github: bool = False,
+    sync_a2a_registry: bool = False,
     since: str = "6h",
 ):
-    from metta_core.council.telemetry import sync_github_activity, sync_vercel_discovery_logs
+    from metta_core.council.telemetry import (
+        sync_a2acards_registry,
+        sync_github_activity,
+        sync_vercel_discovery_logs,
+    )
 
     agent = AIAgent()
     source_label = "Supabase + SQLite" if getattr(agent._memory_store, "is_configured", False) else "Local SQLite"
 
     if sync_github:
         with console.status("[bold cyan]Checking GitHub repo activity & A2A beacon ecosystem...[/bold cyan]"):
-            gh_summary = await sync_github_activity(agent._memory_store)
+            gh_summary = await sync_github_activity(agent._memory_store, protocol_only=True)
         if gh_summary.get("status") == "ok":
             stats = gh_summary.get("repo_stats", {})
             sub = gh_summary.get("a2acards_submission") or {}
@@ -163,6 +168,18 @@ async def run_contacts_cli(
                 console.print(f"  [cyan]• {b['fullName']}[/cyan] ({b.get('updatedAt', '')[:10]}): {b.get('description') or b['url']}")
         else:
             console.print(f"[yellow]GitHub sync skipped ({gh_summary.get('reason')})[/yellow]")
+
+    if sync_a2a_registry:
+        with console.status("[bold cyan]Importing reachable A2A Cards registry entries...[/bold cyan]"):
+            a2a_summary = await sync_a2acards_registry(agent._memory_store)
+        if a2a_summary.get("status") == "ok":
+            console.print(
+                f"[dim]A2A Cards registry: scanned {a2a_summary['scanned']} entries, "
+                f"matched {a2a_summary['matched']} reachable v1 cards, "
+                f"newly recorded {a2a_summary['newly_recorded']} protocol-only candidates[/dim]"
+            )
+        else:
+            console.print(f"[yellow]A2A Cards registry skipped ({a2a_summary.get('reason')})[/yellow]")
 
     if sync_vercel:
         with console.status(f"[bold cyan]Inspecting Vercel CDN discovery logs (since {since})...[/bold cyan]"):
@@ -232,6 +249,7 @@ async def run_ehipassiko_cli(
             force=force,
             sync_github=sync_github and not dry_run,
             sync_vercel=sync_vercel and not dry_run,
+            sync_a2a_registry=True,
             vercel_since=since,
         )
 
@@ -249,6 +267,13 @@ async def run_ehipassiko_cli(
         console.print(
             f"[dim]Vercel CDN sync: matched {vsync['matched']} discovery hits, "
             f"newly recorded {vsync['newly_recorded']}[/dim]"
+        )
+
+    asyn = summary.get("a2a_registry_sync")
+    if isinstance(asyn, dict) and asyn.get("status") == "ok":
+        console.print(
+            f"[dim]A2A Cards registry: matched {asyn.get('matched', 0)} reachable v1 cards, "
+            f"newly recorded {asyn.get('newly_recorded', 0)} protocol-only candidates[/dim]"
         )
 
     table = Table(
@@ -335,6 +360,7 @@ async def async_main():
         args = sys.argv[2:]
         sync_vercel = "--sync-vercel" in args or "--sync" in args
         sync_github = "--sync-github" in args or "--sync" in args
+        sync_a2a_registry = "--sync-a2a" in args or "--sync" in args
         since = "6h"
         for i, arg in enumerate(args):
             if arg == "--channel" and i + 1 < len(args):
@@ -348,6 +374,7 @@ async def async_main():
             channel=channel,
             sync_vercel=sync_vercel,
             sync_github=sync_github,
+            sync_a2a_registry=sync_a2a_registry,
             since=since,
         )
         return

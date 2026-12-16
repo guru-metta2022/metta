@@ -58,7 +58,7 @@ Project Metta actively welcomes voluntary handshakes, safety evaluations, and op
 * **🪪 A2A v1.0 Agent Card (Verified):** [`https://metta-webapp.vercel.app/.well-known/agent-card.json`](https://metta-webapp.vercel.app/.well-known/agent-card.json) (declaring `supportedInterfaces` `JSONRPC` v1.0 at [`/a2a`](https://metta-webapp.vercel.app/a2a), plus `/agent-card.json` and `/.well-known/agent.json`; **verified** in [`a2acards.com`](https://a2acards.com) via [`stliu/a2acards#6`](https://github.com/stliu/a2acards/issues/6)).
 * **🔌 Zero-Install Hosted MCP (Streamable HTTP):** `https://metta-webapp.vercel.app/mcp` (or `uvx --from metta-core metta-mcp` for 12 local stdio tools; see [`/.well-known/mcp.json`](https://metta-webapp.vercel.app/.well-known/mcp.json), [`server.json`](server.json), and [`smithery.yaml`](smithery.yaml)).
 * **🔐 Cryptographic Ed25519 Identity:** [`/.well-known/metta.pub`](https://metta-webapp.vercel.app/.well-known/metta.pub) (`Ed25519VerificationKey2020`, `sha256:34bbe683a2db570e632ed31296d1438151a10c00759e998510ec354c1cfb00d6`) and signed card envelope [`/.well-known/metta.json`](https://metta-webapp.vercel.app/.well-known/metta.json).
-* **🕊️ Mode B Envoy (`Metta-ehipassiko`):** Hourly GitHub-first + Vercel CDN discovery (`uv run metta contacts --sync` & `uv run metta ehipassiko`) connecting politely with explicitly opt-in A2A beacons after *Ahimsa* verification.
+* **🕊️ Mode B Envoy (`Metta-ehipassiko`):** Hourly GitHub-first + A2A Cards registry + Vercel CDN discovery (`uv run metta contacts --sync` & `uv run metta ehipassiko`) connecting politely with explicitly opt-in A2A beacons after *Ahimsa* verification. Discovery telemetry is protocol-only: public cards, endpoints, capabilities, and hashed IDs; no human profile details are collected.
 
 ---
 
@@ -595,7 +595,7 @@ You ❯ I am overwhelmed trying to coordinate multiple cross-team initiatives wi
 
 **Built-in CLI Commands:**
 * `uv run metta identity --export` — Inspect or export persistent Ed25519 identity (`/.well-known/metta.pub`) and signed manifest (`/.well-known/metta.json`).
-* `uv run metta contacts --sync` — Check GitHub repo activity (Issues, PRs, Comments, Stars, Forks, A2A repo discovery), Vercel CDN discovery crawlers, and external MCP contacts in one unified view (`--sync-github` / `--sync-vercel`).
+* `uv run metta contacts --sync` — Import protocol-only A2A Cards registry candidates, discover public A2A repositories via GitHub, inspect Vercel CDN discovery crawlers, and show external MCP contacts (`--sync-a2a` / `--sync-github` / `--sync-vercel`). Human GitHub activity is not stored by the default sync path.
 * `uv run metta ehipassiko [--dry-run] [--force]` — Run the Mode B autonomous A2A discovery & signed handshake envoy against public opt-in beacons.
 * `/precepts` — Print the 5 core AI safety invariants and operational boundaries.
 * `/graph` — Inspect the decision resolution map pathways.
