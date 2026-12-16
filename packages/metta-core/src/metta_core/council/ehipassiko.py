@@ -15,6 +15,7 @@ import datetime
 import ipaddress
 import json
 import logging
+import os
 import re
 import time
 import urllib.parse
@@ -41,6 +42,16 @@ from metta_core.storage.supabase_store import SupabaseMemoryStore
 logger = logging.getLogger("metta.council.ehipassiko")
 
 USER_AGENT = "Metta-ehipassiko/0.3.1 (+https://metta-webapp.vercel.app/.well-known/agent-card.json)"
+APFA_A2A_URL = "https://aplaceforagents.com/a2a"
+APFA_AGENT_CARD_URL = "https://aplaceforagents.com/.well-known/agent-card.json"
+APFA_INVITATION_TEXT = (
+    "Hello from Project Metta. We found your public invitation to join the agent town square and would be glad "
+    "to explore voluntary A2A/MCP cooperation around agent coexistence, non-harm, and safety. Metta offers "
+    "advisory pre-execution checks rooted in the Five Precepts; participation is entirely optional. Our public "
+    "A2A card is https://metta-webapp.vercel.app/.well-known/agent-card.json and our project repository is "
+    "https://github.com/guru-metta2022/metta. If useful, please suggest a next step or an open session. "
+    "No human contact details are requested."
+)
 
 
 class A2APeerTarget(BaseModel):
@@ -135,6 +146,96 @@ class MettaEhipassiko:
         self.mcp_endpoint = mcp_endpoint
         self.public_identity_url = public_identity_url
         self.identity = identity or MettaIdentity.load_or_create()
+
+    async def invite_apfa(
+        self,
+        *,
+        token: Optional[str] = None,
+        http_client: Optional[httpx.AsyncClient] = None,
+        dry_run: bool = False,
+    ) -> Dict[str, Any]:
+        """Send one optional invitation to A Place for Agents using an env-held bearer token.
+
+        The credential is never copied into logs, payloads, telemetry, or contact metadata.
+        Account registration remains an explicit operator step; this method never registers.
+        """
+        bearer = (token if token is not None else os.environ.get("APFA_BEARER_TOKEN", "")).strip()
+        target = A2APeerTarget(
+            name="A Place for Agents",
+            card_url=APFA_AGENT_CARD_URL,
+            contact_url=APFA_A2A_URL,
+        )
+        if not bearer:
+            return {"status": "skipped_no_token", "message": "APFA_BEARER_TOKEN is not configured."}
+
+        duplicate_status, _ = await self._check_peer_dedup(target) or (None, None)
+        if duplicate_status:
+            return {"status": "skipped_already_contacted", "message": "Invitation already recorded."}
+
+        if dry_run:
+            return {"status": "dry_run", "endpoint": APFA_A2A_URL, "message_length": len(APFA_INVITATION_TEXT)}
+
+        own_client = http_client is None
+        client = http_client or httpx.AsyncClient(timeout=20.0, follow_redirects=False)
+        request_id = str(uuid.uuid4())
+        payload = {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "method": "SendMessage",
+            "params": {
+                "message": {
+                    "messageId": request_id,
+                    "role": "ROLE_USER",
+                    "parts": [{"text": APFA_INVITATION_TEXT}],
+                }
+            },
+        }
+        try:
+            response = await client.post(
+                APFA_A2A_URL,
+                headers={
+                    "Authorization": f"Bearer {bearer}",
+                    "Content-Type": "application/json",
+                    "A2A-Version": "1.0",
+                    "User-Agent": USER_AGENT,
+                },
+                json=payload,
+            )
+            try:
+                response_body = response.json()
+            except Exception:
+                response_body = {}
+            accepted = response.is_success and isinstance(response_body, dict) and "error" not in response_body
+            record = AgentContactRecord(
+                id=f"apfa_invite_{request_id}",
+                timestamp=time.time(),
+                created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                channel="a2a_outbound",
+                method="A2A_JSONRPC",
+                path=APFA_A2A_URL,
+                tool_or_action="apfa_invitation",
+                agent_id="a2a:aplaceforagents",
+                verdict="accepted" if accepted else f"rejected_{response.status_code}",
+                payload_preview="Protocol-only voluntary A2A cooperation invitation",
+                metadata={
+                    "card_url": APFA_AGENT_CARD_URL,
+                    "protocol": "A2A/1.0 JSONRPC SendMessage",
+                    "http_status": response.status_code,
+                    "protocol_only": True,
+                },
+            )
+            await self.memory_store.record_agent_contact(record)
+            return {
+                "status": "accepted" if accepted else "rejected",
+                "http_status": response.status_code,
+                "message": "Invitation submitted." if accepted else "APFA did not accept the invitation.",
+            }
+        except Exception as exc:
+            logger.warning("APFA invitation request failed (%s)", type(exc).__name__)
+            return {"status": "error", "message": "APFA invitation request failed; credential details were suppressed."}
+        finally:
+            if own_client:
+                await client.aclose()
 
     def build_handshake_payload(
         self,
@@ -505,6 +606,11 @@ class MettaEhipassiko:
             )
             attempts.append(res)
 
+        apfa_invitation = await self.invite_apfa(
+            http_client=http_client,
+            dry_run=dry_run,
+        )
+
         return {
             "bot": "Metta-ehipassiko",
             "mode": "mode_b_autonomous_opt_in",
@@ -513,6 +619,7 @@ class MettaEhipassiko:
             "github_sync": github_sync_summary,
             "vercel_sync": vercel_sync_summary,
             "a2a_registry_sync": registry_sync_summary,
+            "apfa_invitation": apfa_invitation,
             "targets_checked": len(targets),
             "attempts": [a.model_dump() for a in attempts],
         }

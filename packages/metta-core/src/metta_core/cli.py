@@ -276,6 +276,13 @@ async def run_ehipassiko_cli(
             f"newly recorded {asyn.get('newly_recorded', 0)} protocol-only candidates[/dim]"
         )
 
+    apfa = summary.get("apfa_invitation")
+    if isinstance(apfa, dict):
+        console.print(
+            f"[dim]A Place for Agents invitation: {apfa.get('status', 'unknown')} — "
+            f"{apfa.get('message', 'No details')}[/dim]"
+        )
+
     table = Table(
         title=f"🕊️ Metta-ehipassiko ({summary['identity_fingerprint'][:23]}... · Inbound tracked: {summary['inbound_contacts_seen']})",
         show_header=True,

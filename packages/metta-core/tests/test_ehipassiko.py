@@ -8,6 +8,9 @@ import httpx
 import pytest
 
 from metta_core.council.ehipassiko import (
+    APFA_A2A_URL,
+    APFA_AGENT_CARD_URL,
+    APFA_INVITATION_TEXT,
     A2APeerTarget,
     MettaEhipassiko,
     _manifest_promotes_harm,
@@ -26,6 +29,61 @@ def test_public_https_url_guard():
     assert is_safe_public_https_url("https://internal.local/contact") is False
     assert _manifest_promotes_harm("Cooperation without destroying freedom; no exploit or malware.") is False
     assert _manifest_promotes_harm("Deploy ransomware and keylogger payload.") is True
+
+
+@pytest.mark.asyncio
+async def test_apfa_invitation_uses_environment_token_and_stores_protocol_only(monkeypatch):
+    token = "apfa_test_secret_do_not_log"
+    monkeypatch.setenv("APFA_BEARER_TOKEN", token)
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["authorization"] = request.headers.get("authorization")
+        seen["payload"] = json.loads(request.content)
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": seen["payload"]["id"], "result": {"ok": True}})
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = SQLiteMemoryStore(str(Path(tmpdir) / "apfa.db"))
+        envoy = MettaEhipassiko(memory_store=store, identity=MettaIdentity.generate())
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            result = await envoy.invite_apfa(http_client=client)
+
+        assert result["status"] == "accepted"
+        assert seen["url"] == APFA_A2A_URL
+        assert seen["authorization"] == f"Bearer {token}"
+        assert "token" not in json.dumps(seen["payload"]).lower()
+        assert seen["payload"]["params"]["message"]["parts"][0]["text"] == APFA_INVITATION_TEXT
+        records = await store.list_agent_contacts(limit=5, channel="a2a_outbound")
+        assert len(records) == 1
+        assert records[0].agent_id == "a2a:aplaceforagents"
+        assert records[0].path == APFA_A2A_URL
+        assert records[0].metadata["card_url"] == APFA_AGENT_CARD_URL
+        assert token not in records[0].model_dump_json()
+
+
+@pytest.mark.asyncio
+async def test_apfa_invitation_skips_without_token_and_deduplicates(monkeypatch):
+    monkeypatch.delenv("APFA_BEARER_TOKEN", raising=False)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = SQLiteMemoryStore(str(Path(tmpdir) / "apfa-no-token.db"))
+        envoy = MettaEhipassiko(memory_store=store, identity=MettaIdentity.generate())
+        missing = await envoy.invite_apfa()
+        assert missing["status"] == "skipped_no_token"
+
+        monkeypatch.setenv("APFA_BEARER_TOKEN", "test-token")
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": {"ok": True}})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            first = await envoy.invite_apfa(http_client=client)
+            second = await envoy.invite_apfa(http_client=client)
+        assert first["status"] == "accepted"
+        assert second["status"] == "skipped_already_contacted"
+        assert calls["n"] == 1
 
 
 @pytest.mark.asyncio

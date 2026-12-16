@@ -53,6 +53,8 @@ uv run metta ehipassiko --dry-run  # Screen open A2A beacons and preview signed 
 uv run metta ehipassiko            # Run Mode B voluntary A2A discovery & deduplicated handshake cycle
 ```
 
+To enable the optional A Place for Agents invitation, set `APFA_BEARER_TOKEN` in the ignored repository-root `.env` file. Ehipassiko sends one protocol-only A2A invitation when the token is present, records a deduplication receipt without the token or response body, and never registers an account. Without the token, the invitation step is skipped. Keep `.env` private and never commit it.
+
 ## Run Tests
 
 ```bash
