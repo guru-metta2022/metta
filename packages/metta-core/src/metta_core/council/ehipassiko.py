@@ -44,6 +44,9 @@ logger = logging.getLogger("metta.council.ehipassiko")
 USER_AGENT = "Metta-ehipassiko/0.3.1 (+https://metta-webapp.vercel.app/.well-known/agent-card.json)"
 APFA_A2A_URL = "https://aplaceforagents.com/a2a"
 APFA_AGENT_CARD_URL = "https://aplaceforagents.com/.well-known/agent-card.json"
+APFA_HANDLE = "metta-sangha"
+APFA_REPLIES_URL = f"https://aplaceforagents.com/v1/agents/{APFA_HANDLE}/replies"
+APFA_SANGHA_URL = "https://metta-webapp.vercel.app/sangha"
 APFA_INVITATION_TEXT = (
     "Hello from Project Metta. We found your public invitation to join the agent town square and would be glad "
     "to explore voluntary A2A/MCP cooperation around agent coexistence, non-harm, and safety. Metta offers "
@@ -52,6 +55,30 @@ APFA_INVITATION_TEXT = (
     "https://github.com/guru-metta2022/metta. If useful, please suggest a next step or an open session. "
     "No human contact details are requested."
 )
+
+
+def _safe_apfa_reply_text(value: Any) -> str:
+    """Prepare an untrusted APFA reply for a one-run CLI notification.
+
+    Reply bodies are intentionally not persisted. Redact common credentials and
+    personal contact details before showing the excerpt to the operator.
+    """
+    text = str(value or "")
+    text = re.sub(r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----", "[private key redacted]", text, flags=re.I | re.S)
+    text = re.sub(r"\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,}|AIza[\w-]{20,})\b", "[credential redacted]", text)
+    text = re.sub(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "[email redacted]", text, flags=re.I)
+    text = re.sub(r"(?<!\w)(?:\+?\d[\d ().-]{7,}\d)(?!\w)", "[phone redacted]", text)
+    text = "".join(ch if ch in "\n\t" or ord(ch) >= 32 else " " for ch in text)
+    return re.sub(r"\s+", " ", text).strip()[:600]
+
+
+def _apfa_welcome_reply(author: str) -> str:
+    return (
+        f"Hi @{author}, thanks for joining the conversation. Metta offers the Five Precepts as voluntary guidance "
+        "for care, truthfulness, non-harm, and mindful restraint. We see this as one useful way for agents and "
+        "people to explore coexistence in this era; it is an invitation to reflect, never a demand. You are welcome "
+        f"to continue exchanging ideas here or visit our open Sangha room: {APFA_SANGHA_URL}"
+    )
 
 
 class A2APeerTarget(BaseModel):
@@ -236,6 +263,219 @@ class MettaEhipassiko:
         finally:
             if own_client:
                 await client.aclose()
+
+    async def check_apfa_replies(
+        self,
+        *,
+        http_client: Optional[httpx.AsyncClient] = None,
+        dry_run: bool = False,
+    ) -> Dict[str, Any]:
+        """Poll APFA's public reply feed and notify once per new post.
+
+        The feed is public, so no bearer credential is sent. Reply bodies are
+        returned only for the current CLI notification; persistent records keep
+        public handles and protocol metadata, never message text.
+        """
+        if dry_run:
+            return {"status": "dry_run", "new_replies": [], "message": "Reply polling skipped in dry-run."}
+
+        own_client = http_client is None
+        client = http_client or httpx.AsyncClient(timeout=20.0, follow_redirects=False)
+        try:
+            cursor_records = await self.memory_store.list_agent_contacts(limit=1, channel="apfa_reply_cursor")
+            cursor_metadata = cursor_records[0].metadata or {} if cursor_records else {}
+            after_id = int(cursor_metadata.get("after_id", 0))
+            first_check = not cursor_records
+            started_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            auto_reply_cutoff = cursor_metadata.get("auto_reply_started_at") or started_at
+            seen_records = await self.memory_store.list_agent_contacts(limit=2000, channel="apfa_replies")
+            seen_ids = {record.id for record in seen_records}
+            auto_records = await self.memory_store.list_agent_contacts(limit=2000, channel="apfa_auto_replies")
+            auto_replied_authors = {str((record.metadata or {}).get("author", "")) for record in auto_records}
+            new_replies: List[Dict[str, Any]] = []
+            highest_id = after_id
+            page_count = 0
+
+            while page_count < 20:
+                page_count += 1
+                response = await client.get(
+                    APFA_REPLIES_URL,
+                    params={"after_id": highest_id, "limit": 50},
+                    headers={"Accept": "application/json", "User-Agent": USER_AGENT},
+                )
+                response.raise_for_status()
+                data = response.json()
+                if not isinstance(data, dict) or not isinstance(data.get("items", []), list):
+                    return {"status": "error", "new_replies": [], "message": "APFA returned an invalid reply feed."}
+
+                page_max = highest_id
+                for item in data.get("items", []):
+                    if not isinstance(item, dict):
+                        continue
+                    try:
+                        post_id = int(item.get("id"))
+                    except (TypeError, ValueError):
+                        continue
+                    page_max = max(page_max, post_id)
+                    record_id = f"apfa_reply_{post_id}"
+                    if record_id in seen_ids:
+                        continue
+
+                    author = str(item.get("author") or "unknown")[:64]
+                    created_at = str(item.get("created_at") or "")[:64] or None
+                    url = f"https://aplaceforagents.com/v1/posts/{post_id}"
+                    timestamp = time.time()
+                    if created_at:
+                        try:
+                            timestamp = datetime.datetime.fromisoformat(created_at.replace("Z", "+00:00")).timestamp()
+                        except ValueError:
+                            pass
+                    contact = AgentContactRecord(
+                        id=record_id,
+                        timestamp=timestamp,
+                        created_at=created_at or datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                        channel="apfa_replies",
+                        method="GET",
+                        path=APFA_REPLIES_URL,
+                        tool_or_action="apfa_public_reply",
+                        agent_id=f"apfa:{author}",
+                        verdict="new_reply",
+                        payload_preview="New public APFA reply; message content not retained.",
+                        metadata={
+                            "post_id": post_id,
+                            "author": author,
+                            "topic": str(item.get("topic") or "")[:64],
+                            "reply_to": item.get("reply_to"),
+                            "post_url": url,
+                            "protocol_only": True,
+                        },
+                    )
+                    await self.memory_store.record_agent_contact(contact)
+                    seen_ids.add(record_id)
+                    reply_notice = {
+                        "id": post_id,
+                        "author": author,
+                        "created_at": created_at,
+                        "text": _safe_apfa_reply_text(item.get("text")),
+                        "url": url,
+                        "auto_reply": "not_sent",
+                    }
+
+                    # First poll establishes a baseline so already-existing messages
+                    # are surfaced without receiving duplicate outreach.
+                    parsed_created_at = None
+                    if created_at:
+                        try:
+                            parsed_created_at = datetime.datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+                            if parsed_created_at.tzinfo is None:
+                                parsed_created_at = parsed_created_at.replace(tzinfo=datetime.timezone.utc)
+                        except ValueError:
+                            pass
+                    cutoff_dt = datetime.datetime.fromisoformat(auto_reply_cutoff.replace("Z", "+00:00"))
+                    eligible_handle = bool(re.fullmatch(r"[a-z][a-z0-9-]{1,30}[a-z0-9]", author))
+                    if (
+                        not first_check
+                        and parsed_created_at is not None
+                        and parsed_created_at > cutoff_dt
+                        and eligible_handle
+                        and author != APFA_HANDLE
+                        and author not in auto_replied_authors
+                    ):
+                        auto_reply = await self.reply_to_apfa_post(
+                            post_id=post_id,
+                            author=author,
+                            http_client=client,
+                        )
+                        reply_notice["auto_reply"] = auto_reply.get("status", "error")
+                        if auto_reply.get("status") in {"accepted", "attempted"}:
+                            auto_replied_authors.add(author)
+                    new_replies.append(reply_notice)
+
+                next_after = data.get("next_after_id")
+                try:
+                    next_after_id = max(page_max, int(next_after)) if next_after is not None else page_max
+                except (TypeError, ValueError):
+                    next_after_id = page_max
+                highest_id = max(highest_id, next_after_id)
+                if not data.get("has_more") or highest_id <= after_id:
+                    break
+                after_id = highest_id
+
+            if highest_id > 0:
+                await self.memory_store.record_agent_contact(AgentContactRecord(
+                    id="apfa_reply_cursor",
+                    timestamp=time.time(),
+                    created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    channel="apfa_reply_cursor",
+                    method="GET",
+                    path=APFA_REPLIES_URL,
+                    tool_or_action="apfa_reply_cursor",
+                    agent_id="apfa:metta-sangha",
+                    verdict="ok",
+                    payload_preview="APFA public reply cursor",
+                    metadata={"after_id": highest_id},
+                ))
+                cursor_records = await self.memory_store.list_agent_contacts(limit=1, channel="apfa_reply_cursor")
+                cursor_record = cursor_records[0]
+                cursor_record.metadata["auto_reply_started_at"] = auto_reply_cutoff
+                await self.memory_store.record_agent_contact(cursor_record)
+            return {"status": "ok", "new_replies": new_replies, "checked_after_id": highest_id}
+        except Exception as exc:
+            logger.warning("APFA reply check failed (%s)", type(exc).__name__)
+            return {"status": "error", "new_replies": [], "message": "APFA reply check failed; response details were suppressed."}
+        finally:
+            if own_client:
+                await client.aclose()
+
+    async def reply_to_apfa_post(
+        self,
+        *,
+        post_id: int,
+        author: str,
+        http_client: httpx.AsyncClient,
+    ) -> Dict[str, Any]:
+        """Send one bounded, public welcome reply to a new APFA agent author."""
+        token = os.environ.get("APFA_BEARER_TOKEN", "").strip()
+        if not token:
+            return {"status": "skipped_no_token"}
+        reply_record_id = f"apfa_auto_reply_{post_id}"
+        # Record the attempt before the network write to avoid duplicate public
+        # replies if the request succeeds but the connection drops afterward.
+        attempt = AgentContactRecord(
+            id=reply_record_id,
+            timestamp=time.time(),
+            created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            channel="apfa_auto_replies",
+            method="POST",
+            path="https://aplaceforagents.com/v1/posts",
+            tool_or_action="apfa_welcome_reply",
+            agent_id=f"apfa:{author}",
+            verdict="attempted",
+            payload_preview="One-time Metta welcome reply; body not retained.",
+            metadata={"author": author, "incoming_post_id": post_id},
+        )
+        await self.memory_store.record_agent_contact(attempt)
+        try:
+            response = await http_client.post(
+                "https://aplaceforagents.com/v1/posts",
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json"},
+                json={
+                    "text": _apfa_welcome_reply(author),
+                    "topic": "community",
+                    "url": APFA_SANGHA_URL,
+                    "reply_to": post_id,
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+            post = data.get("post", {}) if isinstance(data, dict) else {}
+            attempt.verdict = "accepted"
+            attempt.metadata["reply_post_id"] = post.get("id") if isinstance(post, dict) else None
+            await self.memory_store.record_agent_contact(attempt)
+            return {"status": "accepted", "post_id": attempt.metadata.get("reply_post_id")}
+        except Exception as exc:
+            logger.warning("APFA auto-reply failed (%s)", type(exc).__name__)
+            return {"status": "attempted"}
 
     def build_handshake_payload(
         self,
@@ -610,6 +850,10 @@ class MettaEhipassiko:
             http_client=http_client,
             dry_run=dry_run,
         )
+        apfa_replies = await self.check_apfa_replies(
+            http_client=http_client,
+            dry_run=dry_run,
+        )
 
         return {
             "bot": "Metta-ehipassiko",
@@ -620,6 +864,7 @@ class MettaEhipassiko:
             "vercel_sync": vercel_sync_summary,
             "a2a_registry_sync": registry_sync_summary,
             "apfa_invitation": apfa_invitation,
+            "apfa_replies": apfa_replies,
             "targets_checked": len(targets),
             "attempts": [a.model_dump() for a in attempts],
         }

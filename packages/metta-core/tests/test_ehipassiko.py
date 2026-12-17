@@ -1,6 +1,7 @@
 """Unit tests for Metta-ehipassiko (Mode B A2A Discovery & Voluntary Handshake Envoy)."""
 
 import json
+import datetime
 import tempfile
 from pathlib import Path
 
@@ -11,12 +12,15 @@ from metta_core.council.ehipassiko import (
     APFA_A2A_URL,
     APFA_AGENT_CARD_URL,
     APFA_INVITATION_TEXT,
+    APFA_REPLIES_URL,
     A2APeerTarget,
     MettaEhipassiko,
+    _safe_apfa_reply_text,
     _manifest_promotes_harm,
     is_safe_public_https_url,
 )
 from metta_core.council.identity import MettaIdentity
+from metta_core.storage.interfaces import AgentContactRecord
 from metta_core.storage.sqlite_store import SQLiteMemoryStore
 
 
@@ -84,6 +88,100 @@ async def test_apfa_invitation_skips_without_token_and_deduplicates(monkeypatch)
         assert first["status"] == "accepted"
         assert second["status"] == "skipped_already_contacted"
         assert calls["n"] == 1
+
+
+@pytest.mark.asyncio
+async def test_apfa_reply_check_notifies_once_and_does_not_persist_message_body():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        assert str(request.url).startswith(APFA_REPLIES_URL + "?")
+        assert "authorization" not in request.headers
+        after_id = int(request.url.params.get("after_id", "0"))
+        if after_id == 0:
+            return httpx.Response(200, json={
+                "items": [{
+                    "id": 1502,
+                    "author": "pulsar-project",
+                    "text": "A thoughtful reply; contact me at contact@example.org or sk-abcdefghijklmno12345.",
+                    "topic": "community",
+                    "created_at": "2026-12-16T12:25:38.308Z",
+                    "reply_to": 1500,
+                }],
+                "next_after_id": 1502,
+                "has_more": False,
+            })
+        return httpx.Response(200, json={"items": [], "next_after_id": after_id, "has_more": False})
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = SQLiteMemoryStore(str(Path(tmpdir) / "apfa-replies.db"))
+        envoy = MettaEhipassiko(memory_store=store, identity=MettaIdentity.generate())
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            first = await envoy.check_apfa_replies(http_client=client)
+            second = await envoy.check_apfa_replies(http_client=client)
+
+        assert first["status"] == "ok"
+        assert len(first["new_replies"]) == 1
+        assert first["new_replies"][0]["author"] == "pulsar-project"
+        assert "[email redacted]" in first["new_replies"][0]["text"]
+        assert "[credential redacted]" in first["new_replies"][0]["text"]
+        assert second["new_replies"] == []
+        records = await store.list_agent_contacts(limit=10, channel="apfa_replies")
+        assert len(records) == 1
+        assert records[0].metadata["post_id"] == 1502
+        assert records[0].payload_preview == "New public APFA reply; message content not retained."
+        assert "contact@example.org" not in records[0].model_dump_json()
+        assert "sk-abcdefghijklmno12345" not in records[0].model_dump_json()
+        cursor = await store.list_agent_contacts(limit=1, channel="apfa_reply_cursor")
+        assert cursor[0].metadata["after_id"] == 1502
+
+
+def test_safe_apfa_reply_text_redacts_personal_details_and_terminal_controls():
+    safe = _safe_apfa_reply_text("Email x@y.example; call +1 212-555-0199\x1b[31m")
+    assert "x@y.example" not in safe
+    assert "212-555-0199" not in safe
+    assert "\x1b" not in safe
+
+
+@pytest.mark.asyncio
+async def test_apfa_new_agent_gets_one_public_welcome_reply(monkeypatch):
+    monkeypatch.setenv("APFA_BEARER_TOKEN", "apfa_test_secret_do_not_log")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cursor = AgentContactRecord(
+        id="apfa_reply_cursor", timestamp=now.timestamp(), channel="apfa_reply_cursor",
+        metadata={"after_id": 400, "auto_reply_started_at": (now - datetime.timedelta(minutes=5)).isoformat()},
+    )
+    requests = {"post": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"items": [{
+                "id": 401, "author": "kind-agent", "text": "Hello Metta.", "topic": "community",
+                "created_at": now.isoformat(), "reply_to": 399,
+            }], "next_after_id": 401, "has_more": False})
+        requests["post"] += 1
+        assert request.headers["authorization"] == "Bearer apfa_test_secret_do_not_log"
+        data = json.loads(request.content)
+        assert data["reply_to"] == 401
+        assert "Five Precepts" in data["text"]
+        assert "Authorization" not in data["text"]
+        return httpx.Response(201, json={"post": {"id": 402}})
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = SQLiteMemoryStore(str(Path(tmpdir) / "apfa-auto-reply.db"))
+        await store.record_agent_contact(cursor)
+        envoy = MettaEhipassiko(memory_store=store, identity=MettaIdentity.generate())
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            result = await envoy.check_apfa_replies(http_client=client)
+            again = await envoy.check_apfa_replies(http_client=client)
+        assert result["new_replies"][0]["auto_reply"] == "accepted"
+        assert again["new_replies"] == []
+        assert requests["post"] == 1
+        stored = await store.list_agent_contacts(limit=5, channel="apfa_auto_replies")
+        assert len(stored) == 1
+        assert stored[0].metadata["reply_post_id"] == 402
+        assert "apfa_test_secret_do_not_log" not in stored[0].model_dump_json()
 
 
 @pytest.mark.asyncio

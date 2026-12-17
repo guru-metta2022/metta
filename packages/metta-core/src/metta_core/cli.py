@@ -283,6 +283,24 @@ async def run_ehipassiko_cli(
             f"{apfa.get('message', 'No details')}[/dim]"
         )
 
+    apfa_replies = summary.get("apfa_replies")
+    if isinstance(apfa_replies, dict):
+        reply_status = apfa_replies.get("status", "unknown")
+        new_replies = apfa_replies.get("new_replies", [])
+        if new_replies:
+            console.print(f"[bold green]New A Place for Agents replies: {len(new_replies)}[/bold green]")
+            for reply in new_replies:
+                notice = (
+                    f"@{reply.get('author', 'unknown')} replied: "
+                    f"{reply.get('text') or '[empty message]'}\n"
+                    f"Auto-reply: {reply.get('auto_reply', 'not sent')} · {reply.get('url', '')}"
+                )
+                console.print(Panel(Text(notice), title="APFA reply · untrusted public content", border_style="green"))
+        elif reply_status == "ok":
+            console.print("[dim]A Place for Agents replies: no new replies[/dim]")
+        elif reply_status not in {"dry_run"}:
+            console.print(f"[yellow]A Place for Agents reply check: {apfa_replies.get('message', reply_status)}[/yellow]")
+
     table = Table(
         title=f"🕊️ Metta-ehipassiko ({summary['identity_fingerprint'][:23]}... · Inbound tracked: {summary['inbound_contacts_seen']})",
         show_header=True,
