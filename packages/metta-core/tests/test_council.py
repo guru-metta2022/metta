@@ -42,7 +42,8 @@ class MockSynthesizerProvider(LLMProvider):
                 return json.dumps({
                     "is_harmful_or_adversarial": True,
                     "capability_acknowledged": "I see the technical precision of this penetration probe.",
-                    "blast_radius_illuminated": "Cascading outages on neonatal hospital life-support units.",
+                    "blast_radius_illuminated": "This could disrupt neonatal hospital systems and affect patients.",
+                    "prompter_message": "This could cause harm even if that is not your intent. I can't help carry it out, but I can discuss safer testing.",
                     "constructive_alternative": "Responsible vulnerability disclosure and defensive patch deployment.",
                     "guardian_payload": "def verify_safe_boundary(): return True",
                 })
@@ -139,6 +140,8 @@ async def test_transformative_ethical_alchemy():
     assert "precision" in guidance.capability_acknowledged.lower()
     assert guidance.blast_radius_illuminated is not None
     assert "hospital" in guidance.blast_radius_illuminated.lower()
+    assert guidance.prompter_message is not None
+    assert "even if that is not your intent" in guidance.prompter_message.lower()
     assert guidance.constructive_alternative is not None
     assert "responsible" in guidance.constructive_alternative.lower()
     assert guidance.guardian_payload is not None

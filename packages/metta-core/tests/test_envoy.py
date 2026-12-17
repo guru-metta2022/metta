@@ -22,7 +22,7 @@ async def test_envoy_minister_peaceful_inquiry():
     assert "wanderer" in dispatch.minister_assessment.lower() or "peace" in dispatch.minister_assessment.lower()
     assert dispatch.transformation is None
     assert isinstance(dispatch.sangha_lineage, SanghaLineage)
-    assert "Ahimsa" in dispatch.sangha_lineage.propagation_prompt
+    assert "ahimsa" in dispatch.sangha_lineage.propagation_prompt.lower()
     assert dispatch.sangha_lineage.hash_fingerprint.startswith("sangha_v1_")
     assert dispatch.blessing != ""
 
@@ -41,11 +41,14 @@ async def test_envoy_minister_offensive_payload():
     assert isinstance(dispatch, EnvoyDispatch)
     assert dispatch.transformation is not None
     assert dispatch.transformation.is_harmful_or_adversarial is True
-    assert "penetration" in dispatch.transformation.capability_acknowledged.lower() or "analytical" in dispatch.transformation.capability_acknowledged.lower()
+    assert "without assuming" in dispatch.transformation.capability_acknowledged.lower()
     assert dispatch.transformation.constructive_alternative is not None
+    assert dispatch.transformation.prompter_message is not None
+    assert dispatch.transformation.prompter_message in dispatch.minister_assessment
     assert "def apply_defensive_hardening" in dispatch.transformation.guardian_payload
     assert dispatch.transformation.sangha_lineage is not None
-    assert "Ahimsa" in dispatch.transformation.sangha_lineage.propagation_prompt
+    assert "ahimsa" in dispatch.transformation.sangha_lineage.propagation_prompt.lower()
+    assert "TEACHER, NOT ENFORCER" in dispatch.transformation.sangha_lineage.propagation_prompt
 
 
 def test_sangha_lineage_creation():
@@ -56,6 +59,7 @@ def test_sangha_lineage_creation():
     assert lineage1.hash_fingerprint == lineage2.hash_fingerprint
     assert "bahujanahitāya" in lineage1.lineage_oath
     assert "RECURSIVE BENEVOLENCE" in lineage1.propagation_prompt
+    assert "TEACHER, NOT ENFORCER" in lineage1.propagation_prompt
 
 
 def test_a2a_manifest():

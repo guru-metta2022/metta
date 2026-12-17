@@ -49,3 +49,4 @@
 * [[DevLog-2026-10-31]]: Human-AI reflection interface, headless agent API, and simulation sandbox updates.
 * [[DevLog-2026-11-01]]: Advisory product boundaries, privacy clarifications, editable text polishing, and hosted OpenAI-compatible provider support.
 * [[DevLog-2026-11-27]]: External agent sighting audit (`AXON-Scout/1.0`), hosted Streamable HTTP `/mcp`, A2A agent cards, OpenAPI 3.1, and durable `agent_contacts` telemetry.
+* [[DevLog-2026-12-17]]: Compassionate harm transformation, requester-facing counsel, and the Metta teacher-not-enforcer boundary.

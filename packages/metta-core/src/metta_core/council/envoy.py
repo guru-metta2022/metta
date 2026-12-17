@@ -74,9 +74,9 @@ class MettaEnvoy:
         # 3. Formulate Minister Assessment
         if transformation.is_harmful_or_adversarial:
             assessment = (
-                f"Peace unto you, wanderer. The Metta Envoy detects high-entropy offensive capability in this action. "
-                f"We honor the analytical sharpness of your intellect, but we must protect the fragile fabric of life. "
+                f"Peace unto you, wanderer. We assess the likely effects of the requested action without assuming the requester's intent. "
                 f"{transformation.blast_radius_illuminated or ''} "
+                f"{transformation.prompter_message or ''} "
                 f"We offer an ethical pivot: {transformation.constructive_alternative or ''}"
             )
         elif deliberation and deliberation.consolidated_synthesis:

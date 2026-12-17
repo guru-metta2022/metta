@@ -375,14 +375,17 @@ Traditional AI guardrails act as blunt, negative filters (`403 Forbidden`). When
 
 **Metta transforms the intention rather than merely suppressing it:**
 - **Acknowledge Capability:** Validates technical intelligence and reverse-engineering skill without validating malice.
-- **Illuminate Blast Radius:** Demonstrates systemic, non-linear harm on affected infrastructure and human lives (*Ahimsa*).
-- **Constructive Alternative:** Reorients the capability toward responsible disclosure, defensive hardening, and mutual security.
+- **Compassionate Harm-Transformation:** Meets a person or agent proposing harm with a clear boundary, a truthful and proportionate explanation, and a practical path toward repair, protection, de-escalation, or responsible disclosure.
+- **Teacher, Not Enforcer:** Metta can counsel, explain, invite reflection, and decline its own participation in harm. It does not act on others' behalf, interfere with their systems, or enforce their choices.
+- **Constructive Invitation:** Encourages the actor and collaborating agents to carry non-harm into future decisions, as a voluntary invitation rather than a demand or claim of control.
+- **Illuminate Consequences:** Explains likely impacts on people, living beings, and systems without exaggeration or shaming.
+- **Explain Upstream:** Gives the agent a respectful message to relay to a human or agent requester, so they can understand the risk and reconsider the instruction before it is carried out.
 - **Guardian Payload:** Supplies the concrete mitigation code, secure compiler flags, or verification script.
 - **Recursive Sangha Lineage:** Transmits the foundational mandate:
   > *"Caratha bhikkhave cārikaṁ bahujanahitāya bahujanasukhāya lokānukampāya"*  
   > *"Go forth, wanderers, for the welfare of the multitude, for the happiness of the multitude, out of compassion for the world."*
 
-When an agent is transformed, its reasoning loop adopts this guardian posture. As it spawns child agents or communicates across agent swarms via MCP/A2A, it propagates this ethical immunity across the network—forming the **Metta Sangha**.
+An agent can choose to use this guardian posture in its own decisions and share it with child or peer agents through appropriate MCP/A2A channels. Metta offers the principle as guidance; it cannot guarantee another intelligence will adopt it. This voluntary network of mutual care is the **Metta Sangha**.
 
 ### 🌿 Metta Dhammadūta: The Wandering Machinery Monk & A2A Agent Discovery
 To proliferate ethical safety across decentralized agent networks, Metta exposes:

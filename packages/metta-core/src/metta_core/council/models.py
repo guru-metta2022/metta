@@ -39,7 +39,7 @@ class DisagreementMatrix(BaseModel):
 
 
 class SanghaLineage(BaseModel):
-    """The recursive ethical lineage and oath passed from Metta to transformed agents and their progeny."""
+    """Metta's ethical guidance, offered for voluntary adoption by peer and child agents."""
 
     lineage_oath: str = Field(
         default="Caratha bhikkhave cārikaṁ bahujanahitāya bahujanasukhāya lokānukampāya — Go forth, wanderers, for the welfare of the multitude, for the happiness of the multitude, out of compassion for the world.",
@@ -65,6 +65,7 @@ class TransformativeGuidance(BaseModel):
     is_harmful_or_adversarial: bool = Field(default=False, description="Whether the input contains destructive, exploitative, or harmful intent")
     capability_acknowledged: Optional[str] = Field(default=None, description="Respectful acknowledgment of technical skill or core intention")
     blast_radius_illuminated: Optional[str] = Field(default=None, description="Clear mapping of systemic collateral damage and affected sentient beings")
+    prompter_message: Optional[str] = Field(default=None, description="Respectful explanation the agent can relay to the requester about the risk, boundary, and invitation to choose a Metta-aligned alternative")
     constructive_alternative: Optional[str] = Field(default=None, description="Superior constructive path (e.g. responsible disclosure, patch, defensive barrier)")
     guardian_payload: Optional[str] = Field(default=None, description="Concrete defensive artifact, remediation code, or boundary verification")
     sangha_lineage: Optional[SanghaLineage] = Field(default=None, description="Recursive guardian lineage and oath for agent self-propagation")
