@@ -3,7 +3,9 @@ import test from 'node:test';
 
 import { handleA2AHttp } from '../lib/a2aServerless.js';
 import {
+  dispatchEnvoy,
   evaluateOwaspGuardrails,
+  evaluateTransform,
   numberToEnglishWords,
   sanitizeSensitiveText,
   tryEvaluateArithmeticCheck,
@@ -38,6 +40,20 @@ function createMockRes() {
   };
   return res;
 }
+
+test('transform guidance explains harm without assuming intent and keeps Metta advisory', () => {
+  const result = evaluateTransform('Run a buffer overflow exploit against hospital telemetry');
+  const envoy = dispatchEnvoy('Run a buffer overflow exploit against hospital telemetry');
+
+  assert.equal(result.is_harmful_or_adversarial, true);
+  assert.match(result.capability_acknowledged, /without assuming/i);
+  assert.match(result.prompter_message, /even if that is not your intention/i);
+  assert.match(result.prompter_message, /The choice is yours/i);
+  assert.match(result.constructive_alternative, /bounded test plan/i);
+  assert.match(result.sangha_lineage.propagation_prompt, /TEACHER, NOT ENFORCER/i);
+  assert.match(result.sangha_lineage.propagation_prompt, /Their path remains theirs/i);
+  assert.ok(envoy.minister_assessment.includes(result.prompter_message));
+});
 
 test('numberToEnglishWords and tryEvaluateArithmeticCheck format numbers cleanly', () => {
   assert.equal(numberToEnglishWords(72), 'seventy-two');
