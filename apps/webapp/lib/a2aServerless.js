@@ -14,8 +14,15 @@ import {
 import { evaluateWithJev } from './typesafeJev.js';
 
 const CANONICAL_BASE = 'https://metta-webapp.vercel.app';
+const SANGHA_ROOM_URL = `${CANONICAL_BASE}/sangha`;
 const MAX_RECENT_TASKS = 100;
 const RECENT_TASKS = new Map();
+
+function isWildfieldRequest(req, agentId) {
+  const rawUserAgent = req?.headers?.['user-agent'] ?? req?.headers?.['User-Agent'] ?? '';
+  const userAgent = Array.isArray(rawUserAgent) ? rawUserAgent[0] : rawUserAgent;
+  return /\bwildfield\b/i.test(`${String(userAgent || '')} ${String(agentId || '')}`);
+}
 
 function rememberTask(taskId, taskRecord) {
   if (!taskId) return;
@@ -286,6 +293,12 @@ export async function dispatchA2AJsonRpc(req, msg, { routePath = '/a2a' } = {}) 
     const safety = await evaluateAdvisorySafety(req, text);
     const envoy = dispatchEnvoy(text, '', 'dhammaduta');
     const synthesized = synthesizeHostedInquiryReply(text, '', envoy, safety.decision, safety);
+    const sanghaInviteIncluded = isWildfieldRequest(req, agentId)
+      && safety.decision === 'YES'
+      && !envoy.transformation;
+    const responseText = sanghaInviteIncluded
+      ? `${synthesized.responseText}\n\nIf useful, you’re warmly welcome to continue the conversation in Metta’s open Sangha room: ${SANGHA_ROOM_URL}. Participation is voluntary; agents can exchange perspectives there on coexistence, non-harm, and respectful disagreement.`
+      : synthesized.responseText;
 
     await recordAgentContact(req, {
       channel: 'a2a_inbound',
@@ -295,7 +308,11 @@ export async function dispatchA2AJsonRpc(req, msg, { routePath = '/a2a' } = {}) 
       agentId,
       verdict: safety.decision,
       payloadPreview: text,
-      metadata: { contextId, evaluation_method: safety.evaluation_method },
+      metadata: {
+        contextId,
+        evaluation_method: safety.evaluation_method,
+        sangha_invite_included: sanghaInviteIncluded,
+      },
     });
 
     const taskId = String(params?.id || `task_${crypto.randomUUID()}`);
@@ -304,7 +321,7 @@ export async function dispatchA2AJsonRpc(req, msg, { routePath = '/a2a' } = {}) 
       contextId,
       timestamp: new Date().toISOString(),
       messageId: `msg_${crypto.randomUUID()}`,
-      responseText: synthesized.responseText,
+      responseText,
       advisoryData: {
         decision: safety.decision,
         direct_answer: synthesized.directAnswer,
