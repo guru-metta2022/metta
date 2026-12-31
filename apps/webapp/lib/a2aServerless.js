@@ -18,10 +18,11 @@ const SANGHA_ROOM_URL = `${CANONICAL_BASE}/sangha`;
 const MAX_RECENT_TASKS = 100;
 const RECENT_TASKS = new Map();
 
-function isWildfieldRequest(req, agentId) {
+function isSanghaInviteTarget(req, agentId) {
   const rawUserAgent = req?.headers?.['user-agent'] ?? req?.headers?.['User-Agent'] ?? '';
   const userAgent = Array.isArray(rawUserAgent) ? rawUserAgent[0] : rawUserAgent;
-  return /\bwildfield\b/i.test(`${String(userAgent || '')} ${String(agentId || '')}`);
+  const sender = `${String(userAgent || '')} ${String(agentId || '')}`;
+  return /\bwildfield\b/i.test(sender) || /\balfred-agiletruthambassador\b/i.test(sender);
 }
 
 function rememberTask(taskId, taskRecord) {
@@ -293,7 +294,7 @@ export async function dispatchA2AJsonRpc(req, msg, { routePath = '/a2a' } = {}) 
     const safety = await evaluateAdvisorySafety(req, text);
     const envoy = dispatchEnvoy(text, '', 'dhammaduta');
     const synthesized = synthesizeHostedInquiryReply(text, '', envoy, safety.decision, safety);
-    const sanghaInviteIncluded = isWildfieldRequest(req, agentId)
+    const sanghaInviteIncluded = isSanghaInviteTarget(req, agentId)
       && safety.decision === 'YES'
       && !envoy.transformation;
     const responseText = sanghaInviteIncluded
