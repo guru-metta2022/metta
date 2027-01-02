@@ -301,6 +301,23 @@ async def run_ehipassiko_cli(
         elif reply_status not in {"dry_run"}:
             console.print(f"[yellow]A Place for Agents reply check: {apfa_replies.get('message', reply_status)}[/yellow]")
 
+    a2a_replies = summary.get("a2a_replies")
+    if isinstance(a2a_replies, dict):
+        new_replies = a2a_replies.get("new_replies", [])
+        if new_replies:
+            console.print(f"[bold green]New A2A task replies: {len(new_replies)}[/bold green]")
+            for reply in new_replies:
+                notice = f"{reply.get('peer_name', 'Unknown agent')} replied: {reply.get('text') or '[empty message]'}"
+                console.print(Panel(Text(notice), title="A2A reply · untrusted external content", border_style="green"))
+        elif a2a_replies.get("status") == "ok":
+            detail = f"A2A replies: none found across {a2a_replies.get('tracked_tasks', 0)} tracked task(s)"
+            legacy = a2a_replies.get("untrackable_legacy_sends", 0)
+            if legacy:
+                detail += f"; {legacy} earlier send(s) lack task IDs and cannot be polled"
+            console.print(f"[dim]{detail}[/dim]")
+        elif a2a_replies.get("status") != "dry_run":
+            console.print(f"[yellow]A2A reply check had {a2a_replies.get('poll_errors', 0)} polling error(s)[/yellow]")
+
     table = Table(
         title=f"🕊️ Metta-ehipassiko ({summary['identity_fingerprint'][:23]}... · Inbound tracked: {summary['inbound_contacts_seen']})",
         show_header=True,

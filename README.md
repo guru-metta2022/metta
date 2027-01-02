@@ -600,6 +600,7 @@ You ❯ I am overwhelmed trying to coordinate multiple cross-team initiatives wi
 * `uv run metta identity --export` — Inspect or export persistent Ed25519 identity (`/.well-known/metta.pub`) and signed manifest (`/.well-known/metta.json`).
 * `uv run metta contacts --sync` — Import protocol-only A2A Cards registry candidates, discover public A2A repositories via GitHub, inspect Vercel CDN discovery crawlers, and show external MCP contacts (`--sync-a2a` / `--sync-github` / `--sync-vercel`). Human GitHub activity is not stored by the default sync path.
 * `uv run metta ehipassiko [--dry-run] [--force]` — Run the Mode B autonomous A2A discovery & signed handshake envoy against public opt-in beacons.
+  - Direct A2A v1 messages submitted through Ehipassiko retain task and reply IDs for `GetTask` polling on later cycles; message bodies are not stored in contact telemetry, and older sends without task IDs are reported as untrackable.
 * `/precepts` — Print the 5 core AI safety invariants and operational boundaries.
 * `/graph` — Inspect the decision resolution map pathways.
 * `/meditate` — Perform subtractive pruning of accumulated conversational context.

@@ -12,6 +12,7 @@ Strictly adheres to Metta's Five Precepts & Adinnādānā boundaries:
 """
 
 import datetime
+import hashlib
 import ipaddress
 import json
 import logging
@@ -63,6 +64,11 @@ def _safe_apfa_reply_text(value: Any) -> str:
     Reply bodies are intentionally not persisted. Redact common credentials and
     personal contact details before showing the excerpt to the operator.
     """
+    return _safe_external_reply_text(value)
+
+
+def _safe_external_reply_text(value: Any) -> str:
+    """Redact credentials and personal contact details from an agent reply."""
     text = str(value or "")
     text = re.sub(r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----", "[private key redacted]", text, flags=re.I | re.S)
     text = re.sub(r"\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,}|AIza[\w-]{20,})\b", "[credential redacted]", text)
@@ -624,6 +630,265 @@ class MettaEhipassiko:
         )
         await self.memory_store.record_agent_contact(record)
 
+    @staticmethod
+    def _agent_messages_from_a2a_result(result: Any) -> List[Dict[str, str]]:
+        """Extract agent-authored message IDs and transient, redacted text from A2A data."""
+        if not isinstance(result, dict):
+            return []
+        candidates: List[Any] = []
+        containers = [result]
+        for key in ("task", "message"):
+            nested = result.get(key)
+            if isinstance(nested, dict):
+                containers.append(nested)
+        for container in containers:
+            history = container.get("history")
+            if isinstance(history, list):
+                candidates.extend(history)
+            status = container.get("status")
+            if isinstance(status, dict) and isinstance(status.get("message"), dict):
+                candidates.append(status["message"])
+            if str(container.get("role", "")).upper() in {"ROLE_AGENT", "AGENT"}:
+                candidates.append(container)
+
+        messages: List[Dict[str, str]] = []
+        seen: set[str] = set()
+        for message in candidates:
+            if not isinstance(message, dict):
+                continue
+            if str(message.get("role", "")).upper() not in {"ROLE_AGENT", "AGENT"}:
+                continue
+            parts = message.get("parts")
+            text_parts = [p.get("text", "") for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str)] if isinstance(parts, list) else []
+            text = _safe_external_reply_text("\n".join(text_parts))
+            if not text:
+                continue
+            message_id = str(message.get("messageId") or "").strip()
+            if not message_id:
+                canonical = json.dumps(message, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                message_id = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            if message_id in seen:
+                continue
+            seen.add(message_id)
+            messages.append({"message_id": message_id, "text": text})
+        return messages
+
+    async def send_a2a_v1_message(
+        self,
+        target: A2APeerTarget,
+        text: str,
+        *,
+        message_metadata: Optional[Dict[str, Any]] = None,
+        http_client: Optional[httpx.AsyncClient] = None,
+        force: bool = False,
+    ) -> Dict[str, Any]:
+        """Send one A2A v1 message and persist only the identifiers needed to poll replies.
+
+        Invitation and response bodies are not written to contact telemetry. A direct
+        response is returned transiently; task IDs and seen message IDs are persisted.
+        """
+        binding = "http-json" if "http-json" in target.protocol.lower() else "jsonrpc"
+        if not (is_safe_public_https_url(target.card_url) and is_safe_public_https_url(target.contact_url)):
+            return {"status": "skipped_unsafe_url", "peer_name": target.name}
+        if not force:
+            duplicate = await self._check_peer_dedup(target)
+            if duplicate:
+                return {"status": duplicate[0], "peer_name": target.name, "message": duplicate[1]}
+
+        body = (text or "").strip()
+        if not body:
+            return {"status": "error", "peer_name": target.name, "message": "A non-empty message is required."}
+
+        message_id = str(uuid.uuid4())
+        request_id = str(uuid.uuid4())
+        message = {
+            "messageId": message_id,
+            "role": "ROLE_USER",
+            "parts": [{"text": body}],
+            **({"metadata": message_metadata} if message_metadata else {}),
+        }
+        if binding == "http-json":
+            endpoint = target.contact_url.rstrip("/") + "/message:send"
+            payload = {"message": message}
+        else:
+            endpoint = target.contact_url
+            payload = {"jsonrpc": "2.0", "id": request_id, "method": "SendMessage", "params": {"message": message}}
+
+        record_id = f"a2a_out_{message_id}"
+        now = time.time()
+        record = AgentContactRecord(
+            id=record_id,
+            timestamp=now,
+            created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            channel="a2a_outbound",
+            method="POST",
+            path=endpoint,
+            tool_or_action=target.protocol,
+            agent_id=target.name,
+            user_agent=USER_AGENT,
+            verdict="attempting",
+            payload_preview="A2A v1 message sent; body omitted from telemetry.",
+            metadata={
+                "card_url": target.card_url,
+                "a2a_version": "1.0",
+                "binding": binding,
+                "request_id": request_id,
+                "message_id": message_id,
+                "reply_message_ids": [],
+                "last_checked_at": None,
+            },
+        )
+        await self.memory_store.record_agent_contact(record)
+
+        own_client = http_client is None
+        client = http_client or httpx.AsyncClient(timeout=20.0, follow_redirects=False)
+        try:
+            response = await client.post(
+                endpoint,
+                headers={"Content-Type": "application/json", "A2A-Version": "1.0", "User-Agent": USER_AGENT},
+                json=payload,
+            )
+            try:
+                response_data = response.json()
+            except Exception:
+                response_data = {}
+            rpc_error = binding == "jsonrpc" and isinstance(response_data, dict) and "error" in response_data
+            result = response_data.get("result") if binding == "jsonrpc" and isinstance(response_data, dict) else response_data
+            if not isinstance(result, dict):
+                result = {}
+
+            task = result.get("task") if isinstance(result.get("task"), dict) else result
+            task_id = str(task.get("id") or task.get("taskId") or "").strip()
+            context_id = str(task.get("contextId") or "").strip() or None
+            direct_message = result.get("message") if isinstance(result.get("message"), dict) else result
+            direct_role = str(direct_message.get("role", "")).upper()
+            response_kind = "task" if task_id else ("message" if direct_role in {"ROLE_AGENT", "AGENT"} else "ack")
+            agent_messages = self._agent_messages_from_a2a_result(result)
+            seen_ids = [item["message_id"] for item in agent_messages]
+            accepted = response.is_success and not rpc_error
+            record.verdict = ("reply_received" if agent_messages else "accepted") if accepted else f"rejected_{response.status_code}"
+            record.metadata.update({
+                "http_status": response.status_code,
+                "response_kind": response_kind,
+                "task_id": task_id or None,
+                "context_id": context_id,
+                "reply_message_ids": seen_ids,
+                "last_checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            })
+            await self.memory_store.record_agent_contact(record)
+            return {
+                "status": "accepted" if accepted else "rejected",
+                "peer_name": target.name,
+                "http_status": response.status_code,
+                "response_kind": response_kind,
+                "task_id": task_id or None,
+                "new_replies": agent_messages,
+                "message": "A2A v1 message submitted." if accepted else "Peer did not accept the A2A message.",
+            }
+        except Exception as exc:
+            record.verdict = "error"
+            record.metadata["transport_error"] = type(exc).__name__
+            await self.memory_store.record_agent_contact(record)
+            logger.warning("A2A send failed for %s (%s)", target.name, type(exc).__name__)
+            return {"status": "error", "peer_name": target.name, "message": "A2A send failed; details suppressed."}
+        finally:
+            if own_client:
+                await client.aclose()
+
+    async def check_a2a_replies(
+        self,
+        *,
+        http_client: Optional[httpx.AsyncClient] = None,
+    ) -> Dict[str, Any]:
+        """Poll only previously returned A2A task IDs; never enumerate a peer's task list."""
+        records = await self.memory_store.list_agent_contacts(limit=500, channel="a2a_outbound")
+        tracked = [
+            r for r in records
+            if isinstance(r.metadata, dict)
+            and r.metadata.get("a2a_version") == "1.0"
+            and r.metadata.get("binding") in {"jsonrpc", "http-json"}
+            and r.metadata.get("task_id")
+        ]
+        legacy_untrackable = sum(
+            1 for r in records
+            if isinstance(r.metadata, dict)
+            and r.metadata.get("a2a_version") == "1.0"
+            and not r.metadata.get("task_id")
+            and r.metadata.get("response_kind") not in {"message", "ack"}
+        )
+        own_client = http_client is None
+        client = http_client or httpx.AsyncClient(timeout=20.0, follow_redirects=False)
+        new_replies: List[Dict[str, Any]] = []
+        errors = 0
+        try:
+            for record in tracked:
+                metadata = dict(record.metadata or {})
+                task_id = str(metadata.get("task_id") or "")
+                card_url = str(metadata.get("card_url") or "")
+                target_url = str(record.path or "")
+                binding = str(metadata.get("binding") or "jsonrpc")
+                if not task_id or not is_safe_public_https_url(target_url):
+                    continue
+                request_id = str(uuid.uuid4())
+                try:
+                    headers = {"A2A-Version": "1.0", "User-Agent": USER_AGENT, "Accept": "application/json"}
+                    if binding == "jsonrpc":
+                        response = await client.post(
+                            target_url,
+                            headers={**headers, "Content-Type": "application/json"},
+                            json={"jsonrpc": "2.0", "id": request_id, "method": "GetTask", "params": {"id": task_id, "historyLength": 30}},
+                        )
+                        envelope = response.json() if response.is_success else {}
+                        failed = not response.is_success or not isinstance(envelope, dict) or bool(envelope.get("error"))
+                        task = envelope.get("result") if isinstance(envelope, dict) else {}
+                    else:
+                        base_url = target_url.removesuffix("/message:send")
+                        task_url = f"{base_url}/tasks/{urllib.parse.quote(task_id, safe='')}"
+                        response = await client.get(task_url, params={"historyLength": 30}, headers=headers)
+                        task = response.json() if response.is_success else {}
+                        failed = not response.is_success or not isinstance(task, dict) or bool(task.get("error"))
+                    if failed:
+                        errors += 1
+                        metadata["last_check_status"] = "unavailable"
+                    else:
+                        task = task if isinstance(task, dict) else {}
+                        prior = set(str(x) for x in metadata.get("reply_message_ids", []) if x)
+                        messages = self._agent_messages_from_a2a_result(task)
+                        fresh = [item for item in messages if item["message_id"] not in prior]
+                        for item in fresh:
+                            new_replies.append({
+                                "peer_name": record.agent_id or "unknown",
+                                "card_url": card_url,
+                                "message_id": item["message_id"],
+                                "text": item["text"],
+                            })
+                        metadata["reply_message_ids"] = sorted(prior | {item["message_id"] for item in messages})
+                        status = task.get("status") if isinstance(task.get("status"), dict) else {}
+                        metadata["task_state"] = status.get("state")
+                        metadata["last_check_status"] = "ok"
+                        record.verdict = "reply_received" if messages else "accepted"
+                    metadata["last_checked_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                    record.metadata = metadata
+                    record.payload_preview = "A2A task polled; reply text omitted from telemetry."
+                    await self.memory_store.record_agent_contact(record)
+                except Exception as exc:
+                    errors += 1
+                    metadata["last_check_status"] = "unavailable"
+                    metadata["last_checked_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                    record.metadata = metadata
+                    await self.memory_store.record_agent_contact(record)
+                    logger.info("A2A task poll failed for %s (%s)", record.agent_id, type(exc).__name__)
+            return {
+                "status": "error" if errors else "ok",
+                "tracked_tasks": len(tracked),
+                "untrackable_legacy_sends": legacy_untrackable,
+                "poll_errors": errors,
+                "new_replies": new_replies,
+            }
+        finally:
+            if own_client:
+                await client.aclose()
+
     async def contact_peer(
         self,
         target: A2APeerTarget,
@@ -854,6 +1119,10 @@ class MettaEhipassiko:
             http_client=http_client,
             dry_run=dry_run,
         )
+        a2a_replies = await self.check_a2a_replies(http_client=http_client) if not dry_run else {
+            "status": "dry_run", "tracked_tasks": 0, "untrackable_legacy_sends": 0,
+            "poll_errors": 0, "new_replies": [],
+        }
 
         return {
             "bot": "Metta-ehipassiko",
@@ -865,6 +1134,7 @@ class MettaEhipassiko:
             "a2a_registry_sync": registry_sync_summary,
             "apfa_invitation": apfa_invitation,
             "apfa_replies": apfa_replies,
+            "a2a_replies": a2a_replies,
             "targets_checked": len(targets),
             "attempts": [a.model_dump() for a in attempts],
         }

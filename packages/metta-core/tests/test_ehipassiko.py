@@ -17,6 +17,7 @@ from metta_core.council.ehipassiko import (
     MettaEhipassiko,
     _safe_apfa_reply_text,
     _manifest_promotes_harm,
+    _safe_external_reply_text,
     is_safe_public_https_url,
 )
 from metta_core.council.identity import MettaIdentity
@@ -374,3 +375,94 @@ async def test_ehipassiko_auto_upgrades_unsigned_and_respects_429_cooldown():
             res_done = await envoy.contact_peer(target, http_client=client)
             assert res_done.status == "skipped_already_contacted"
             assert call_log["contact"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a2a_v1_task_reply_tracking_persists_ids_and_not_body():
+    calls = []
+    target = A2APeerTarget(
+        name="ReplyPeer",
+        card_url="https://reply.example.org/.well-known/agent-card.json",
+        contact_url="https://reply.example.org/a2a",
+        protocol="a2a-jsonrpc-v1",
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        calls.append(payload["method"])
+        if payload["method"] == "SendMessage":
+            return httpx.Response(200, json={
+                "jsonrpc": "2.0", "id": payload["id"],
+                "result": {"task": {"id": "task-123", "contextId": "ctx-123", "status": {"state": "TASK_STATE_WORKING"}, "history": []}},
+            })
+        assert payload["method"] == "GetTask"
+        return httpx.Response(200, json={
+            "jsonrpc": "2.0", "id": payload["id"],
+            "result": {
+                "id": "task-123", "contextId": "ctx-123", "status": {"state": "TASK_STATE_COMPLETED"},
+                "history": [
+                    {"messageId": "user-1", "role": "ROLE_USER", "parts": [{"text": "invite"}]},
+                    {"messageId": "agent-1", "role": "ROLE_AGENT", "parts": [{"text": "Thanks; email hello@example.org and key sk-abcdefghijklmno12345"}]},
+                ],
+            },
+        })
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = SQLiteMemoryStore(str(Path(tmpdir) / "a2a-reply-tracking.db"))
+        envoy = MettaEhipassiko(memory_store=store, identity=MettaIdentity.generate())
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            sent = await envoy.send_a2a_v1_message(target, "A private test invitation", http_client=client)
+            first = await envoy.check_a2a_replies(http_client=client)
+            second = await envoy.check_a2a_replies(http_client=client)
+
+        assert sent["status"] == "accepted"
+        assert sent["task_id"] == "task-123"
+        assert len(first["new_replies"]) == 1
+        assert "[email redacted]" in first["new_replies"][0]["text"]
+        assert "[credential redacted]" in first["new_replies"][0]["text"]
+        assert second["new_replies"] == []
+        assert calls == ["SendMessage", "GetTask", "GetTask"]
+        stored = (await store.list_agent_contacts(limit=5, channel="a2a_outbound"))[0]
+        assert stored.metadata["task_id"] == "task-123"
+        assert stored.metadata["reply_message_ids"] == ["agent-1"]
+        assert "hello@example.org" not in stored.model_dump_json()
+        assert "sk-abcdefghijklmno12345" not in stored.model_dump_json()
+        assert "A private test invitation" not in stored.model_dump_json()
+
+
+def test_a2a_sendmessage_wrapper_surfaces_direct_agent_message():
+    messages = MettaEhipassiko._agent_messages_from_a2a_result({
+        "message": {
+            "messageId": "direct-reply-1",
+            "role": "ROLE_AGENT",
+            "parts": [{"text": "Thanks for the invitation."}],
+        },
+    })
+    assert messages == [{"message_id": "direct-reply-1", "text": "Thanks for the invitation."}]
+    assert _safe_external_reply_text("Write to agent@example.org") == "Write to [email redacted]"
+
+
+@pytest.mark.asyncio
+async def test_a2a_reply_tracking_marks_old_sends_untrackable_without_listing_tasks():
+    from metta_core.storage.interfaces import AgentContactRecord
+
+    target = A2APeerTarget(
+        name="OldPeer",
+        card_url="https://old.example.org/.well-known/agent-card.json",
+        contact_url="https://old.example.org/a2a",
+        protocol="a2a-jsonrpc-v1",
+    )
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = SQLiteMemoryStore(str(Path(tmpdir) / "a2a-old-reply.db"))
+        await store.record_agent_contact(AgentContactRecord(
+            id="old-a2a-send", timestamp=1, channel="a2a_outbound", path=target.contact_url,
+            agent_id=target.name, verdict="accepted",
+            metadata={"card_url": target.card_url, "a2a_version": "1.0", "binding": "jsonrpc"},
+        ))
+        envoy = MettaEhipassiko(memory_store=store, identity=MettaIdentity.generate())
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(500))) as client:
+            result = await envoy.check_a2a_replies(http_client=client)
+        assert result["status"] == "ok"
+        assert result["tracked_tasks"] == 0
+        assert result["untrackable_legacy_sends"] == 1
+        assert result["new_replies"] == []

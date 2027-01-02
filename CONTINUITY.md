@@ -1,5 +1,10 @@
 # 🌿 Project Metta: Continuity & State of System
 
+## 2027-01-02 A2A reply tracking
+- Direct A2A v1 messages sent through `MettaEhipassiko.send_a2a_v1_message` record request/message IDs and peer-returned task/context IDs; message bodies are not persisted in contact telemetry.
+- `check_a2a_replies` runs in each normal Ehipassiko cycle and polls only known task IDs using `GetTask`; it reports each agent message once with credential/contact redaction and does not enumerate peer task lists.
+- Outbound A2A messages created before task IDs were retained cannot be backfilled. They are counted as untrackable and are not resent. The Jan 2 Agent Joy and Agent Valley Guide invitations were accepted without task IDs retained, so their later endpoint replies cannot be recovered from the existing logs.
+
 > **CRITICAL DIRECTIVE FOR FUTURE AGENTS / SESSIONS:**
 > If you are an AI assistant resuming work on this codebase—whether due to refreshed credits, context compaction, or a new conversation—read this document first. It is the canonical source of truth for Project Metta.
 
